@@ -20,10 +20,14 @@ use crate::stereo::StereoVolume;
 
 /// Shared strip size. Stereo and mono cards use the same width.
 const STRIP_HEIGHT: Pixels = px(360.);
-const STRIP_WIDTH: Pixels = px(116.);
+const STRIP_PAD: f32 = 8.0;
+const STRIP_BORDER: f32 = 1.0;
+const STRIP_GAP: f32 = 4.0;
 const BALANCE_SLOT: Pixels = px(BALANCE_HEIGHT);
 const METER_PAIR_WIDTH: Pixels = px(19.);
-const POPOUT_BUTTON_LEFT: Pixels = px(19. + 4. + TRACK_HIT_WIDTH + 4.);
+const POPOUT_BUTTON_WIDTH: Pixels = px(34.);
+const STRIP_INNER_WIDTH: f32 = 19. + STRIP_GAP + TRACK_HIT_WIDTH + STRIP_GAP + 34.;
+const STRIP_WIDTH: Pixels = px(STRIP_INNER_WIDTH + STRIP_PAD * 2. + STRIP_BORDER * 2.);
 const VOLUME_BOX_WIDTH: Pixels = px(60.);
 
 /// UCX II strip category. Flags follow `rme-ucxii` channel tables.
@@ -273,7 +277,6 @@ impl ChannelStrip {
         let theme = cx.theme().clone();
         let category = self.category;
         let pair = self.pair.read(cx);
-        let stereo_on = pair.volume().stereo;
         let (peak_l, peak_r) = pair.peaks();
         let left_fader = pair.left_fader();
         let right_fader = pair.right_fader();
@@ -333,6 +336,7 @@ impl ChannelStrip {
                 Button::new(SharedString::from(format!("{card_id}-settings")))
                     .small()
                     .compact()
+                    .w(POPOUT_BUTTON_WIDTH)
                     .label("⚙")
                     .tooltip("Settings")
                     .selected(popout == Some(PopoutKind::Settings))
@@ -345,6 +349,7 @@ impl ChannelStrip {
                     Button::new(SharedString::from(format!("{card_id}-eq")))
                         .small()
                         .compact()
+                        .w(POPOUT_BUTTON_WIDTH)
                         .label("EQ")
                         .tooltip("Equalizer")
                         .selected(popout == Some(PopoutKind::Eq))
@@ -356,6 +361,7 @@ impl ChannelStrip {
                     Button::new(SharedString::from(format!("{card_id}-dyn")))
                         .small()
                         .compact()
+                        .w(POPOUT_BUTTON_WIDTH)
                         .label("D")
                         .tooltip("Dynamics")
                         .selected(popout == Some(PopoutKind::Dynamics))
@@ -365,106 +371,72 @@ impl ChannelStrip {
                 )
             });
 
-        let faders = match side {
-            StripSide::Stereo => div()
-                .flex()
-                .flex_col()
-                .w_full()
-                .gap_1()
-                .child(
-                    Switch::new(SharedString::from(format!("{card_id}-stereo")))
-                        .small()
-                        .label("Stereo")
-                        .checked(true)
-                        .on_change(cx.listener(|this, checked: &bool, window, cx| {
-                            if !*checked {
-                                this.pair
-                                    .update(cx, |pair, cx| pair.set_stereo(false, window, cx));
-                            }
-                        })),
-                )
-                .child(balance)
-                .child(
-                    div()
-                        .flex()
-                        .items_start()
-                        .gap_1()
-                        .w_full()
-                        .child(
-                            MeterPair::new(format!("{card_id}-meters"), peak_l, peak_r)
-                                .height(FADER_HEIGHT),
-                        )
-                        .child(linked_fader),
-                )
-                .into_any_element(),
-            StripSide::Left => div()
-                .flex()
-                .flex_col()
-                .w_full()
-                .gap_1()
-                .child(
-                    Switch::new(SharedString::from(format!("{card_id}-stereo")))
-                        .small()
-                        .label("Stereo")
-                        .checked(false)
-                        .on_change(cx.listener(|this, checked, window, cx| {
-                            if *checked {
-                                this.pair
-                                    .update(cx, |pair, cx| pair.set_stereo(true, window, cx));
-                            }
-                        })),
-                )
-                .child(div().h(BALANCE_SLOT))
-                .child(
-                    div()
-                        .flex()
-                        .items_start()
-                        .gap_1()
-                        .w_full()
-                        .child(
-                            div().w(METER_PAIR_WIDTH).flex().justify_end().child(
-                                LevelMeter::new(format!("{card_id}-meter"), peak_l)
-                                    .height(FADER_HEIGHT),
-                            ),
-                        )
-                        .child(left_fader),
-                )
-                .into_any_element(),
-            StripSide::Right => div()
-                .flex()
-                .flex_col()
-                .w_full()
-                .gap_1()
-                .child(
-                    Switch::new(SharedString::from(format!("{card_id}-stereo")))
-                        .small()
-                        .label("Stereo")
-                        .checked(false)
-                        .on_change(cx.listener(|this, checked, window, cx| {
-                            if *checked {
-                                this.pair
-                                    .update(cx, |pair, cx| pair.set_stereo(true, window, cx));
-                            }
-                        })),
-                )
-                .child(div().h(BALANCE_SLOT))
-                .child(
-                    div()
-                        .flex()
-                        .items_start()
-                        .gap_1()
-                        .w_full()
-                        .child(
-                            div().w(METER_PAIR_WIDTH).flex().justify_end().child(
-                                LevelMeter::new(format!("{card_id}-meter"), peak_r)
-                                    .height(FADER_HEIGHT),
-                            ),
-                        )
-                        .child(right_fader),
-                )
-                .into_any_element(),
+        let (stereo_checked, meters, fader) = match side {
+            StripSide::Stereo => (
+                true,
+                div()
+                    .w(METER_PAIR_WIDTH)
+                    .child(
+                        MeterPair::new(format!("{card_id}-meters"), peak_l, peak_r)
+                            .height(FADER_HEIGHT),
+                    )
+                    .into_any_element(),
+                linked_fader,
+            ),
+            StripSide::Left => (
+                false,
+                div()
+                    .w(METER_PAIR_WIDTH)
+                    .flex()
+                    .justify_end()
+                    .child(LevelMeter::new(format!("{card_id}-meter"), peak_l).height(FADER_HEIGHT))
+                    .into_any_element(),
+                left_fader,
+            ),
+            StripSide::Right => (
+                false,
+                div()
+                    .w(METER_PAIR_WIDTH)
+                    .flex()
+                    .justify_end()
+                    .child(LevelMeter::new(format!("{card_id}-meter"), peak_r).height(FADER_HEIGHT))
+                    .into_any_element(),
+                right_fader,
+            ),
         };
-        let _ = stereo_on;
+        let faders = div()
+            .flex()
+            .flex_col()
+            .w_full()
+            .gap_1()
+            .child(
+                Switch::new(SharedString::from(format!("{card_id}-stereo")))
+                    .small()
+                    .label("Stereo")
+                    .checked(stereo_checked)
+                    .on_change(cx.listener(move |this, checked: &bool, window, cx| {
+                        if *checked != stereo_checked {
+                            this.pair.update(cx, |pair, cx| {
+                                pair.set_stereo(*checked, window, cx);
+                            });
+                        }
+                    })),
+            )
+            .child(if stereo_checked {
+                balance.into_any_element()
+            } else {
+                div().h(BALANCE_SLOT).into_any_element()
+            })
+            .child(
+                div()
+                    .flex()
+                    .items_end()
+                    .gap_1()
+                    .w_full()
+                    .child(meters)
+                    .child(fader)
+                    .child(popout_buttons),
+            );
 
         let strip = div()
             .id(SharedString::from(format!("{card_id}-card")))
@@ -534,35 +506,20 @@ impl ChannelStrip {
                             })),
                     ),
             )
+            .child(faders)
             .child(
                 div()
-                    .w_full()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(
-                        div().relative().w_full().child(faders).child(
-                            div()
-                                .absolute()
-                                .left(POPOUT_BUTTON_LEFT)
-                                .bottom_0()
-                                .child(popout_buttons),
-                        ),
-                    )
-                    .child(
-                        div()
-                            .id(SharedString::from(format!("{card_id}-box-wheel")))
-                            .w(VOLUME_BOX_WIDTH)
-                            .on_scroll({
-                                let fader = active_fader.clone();
-                                move |event, window, cx| {
-                                    fader.update(cx, |fader, cx| {
-                                        fader.handle_scroll(event, window, cx);
-                                    });
-                                }
-                            })
-                            .child(Input::new(&volume_input).small()),
-                    ),
+                    .id(SharedString::from(format!("{card_id}-box-wheel")))
+                    .w(VOLUME_BOX_WIDTH)
+                    .on_scroll({
+                        let fader = active_fader.clone();
+                        move |event, window, cx| {
+                            fader.update(cx, |fader, cx| {
+                                fader.handle_scroll(event, window, cx);
+                            });
+                        }
+                    })
+                    .child(Input::new(&volume_input).small()),
             );
 
         let panel = popout.map(|kind| {
