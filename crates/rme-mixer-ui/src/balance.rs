@@ -10,6 +10,8 @@ const TRACK_HEIGHT: f32 = 8.0;
 const THUMB_SIZE: f32 = 12.0;
 const BALANCE_MIN: i16 = -100;
 const BALANCE_MAX: i16 = 100;
+const WHEEL_STEP: i16 = 1;
+const WHEEL_SHIFT_STEP: i16 = 10;
 
 /// Events from a [`BalanceControl`].
 #[derive(Clone, Copy, Debug)]
@@ -107,6 +109,25 @@ impl BalanceControl {
         self.set_value(next, cx);
         cx.stop_propagation();
     }
+
+    fn on_scroll(&mut self, event: &ScrollEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let delta = event.delta.pixel_delta(px(20.));
+        // Linux turns Shift+wheel into a horizontal scroll.
+        let axis = if delta.y != px(0.) { delta.y } else { delta.x };
+        if axis == px(0.) {
+            return;
+        }
+        self.focus_handle.focus(window, cx);
+        let step = if event.modifiers.shift {
+            WHEEL_SHIFT_STEP
+        } else {
+            WHEEL_STEP
+        };
+        // Wheel up moves right; wheel down moves left.
+        let signed = if axis > px(0.) { step } else { -step };
+        self.set_value(self.value.saturating_add(signed), cx);
+        cx.stop_propagation();
+    }
 }
 
 impl Render for BalanceControl {
@@ -124,6 +145,7 @@ impl Render for BalanceControl {
             .flex_col()
             .items_center()
             .gap_1()
+            .on_scroll(cx.listener(Self::on_scroll))
             .child(
                 div()
                     .text_xs()
@@ -218,5 +240,15 @@ mod tests {
         assert_eq!(format_balance(0), "C");
         assert_eq!(format_balance(-12), "L12");
         assert_eq!(format_balance(8), "R8");
+    }
+
+    #[test]
+    fn wheel_steps_clamp_to_range() {
+        assert_eq!(clamp_balance(0 + 1), 1);
+        assert_eq!(clamp_balance(0 - 1), -1);
+        assert_eq!(clamp_balance(5 + 10), 15);
+        assert_eq!(clamp_balance(-5 - 10), -15);
+        assert_eq!(clamp_balance(95 + 10), 100);
+        assert_eq!(clamp_balance(-95 - 10), -100);
     }
 }
