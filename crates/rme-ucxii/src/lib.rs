@@ -7,6 +7,7 @@
 
 mod alsa_midi;
 pub mod convert;
+pub mod dump;
 mod error;
 pub mod map;
 pub mod mix;
@@ -42,4 +43,9 @@ pub fn list_devices() -> Result<Vec<DeviceId>> {
 /// True when a nonblocking MIDI read is idle (`EAGAIN` / ALSA errno `-11`).
 pub fn is_idle_midi_read(err: &std::io::Error) -> bool {
     alsa_midi::is_idle_midi_read(err)
+}
+
+/// Format a typed snapshot for the `--dump` command.
+pub fn format_snapshot(state: &UcxiiState) -> String {
+    dump::format_snapshot(state)
 }
