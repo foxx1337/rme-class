@@ -228,10 +228,10 @@ It reuses `VolumePair` / `VolumeFader`, meters, and stereo balance.
 A joined stereo pair is one strip:
 
 - Category label and pair name
-- Mute (`M`) and solo (`S`)
+- Mute (`M`) and solo (`S`), with tooltips `Mute` and `Solo`
 - Stereo toggle, balance, meters, and the linked fader
 - A stub submix label `Analog 1/2` on Input and Playback only
-- `Settings`, and on Input and Output also `EQ` and `D`
+- `Settings`, and on Input and Output also `EQ` and `D`, with tooltips `Equalizer` and `Dynamics`
 
 Turning Stereo off splits the pair into two independent mono strips. Each
 mono strip keeps its own Stereo toggle, mute, solo, fader, and Settings /
@@ -242,8 +242,9 @@ Clicking a strip selects it. Mute dims the strip. Solo is UI-only.
 
 Settings, EQ, and D are exclusive on that strip. Opening one closes the
 others on the same strip. Clicking the active button closes the enclosed
-panel. The panel sits immediately to the right of the strip. EQ and
-dynamics panels are still stubs. Playback has no EQ or D buttons.
+panel. The panel sits immediately to the right of the strip. The EQ panel
+holds Low Cut enable, slope, and frequency, plus stub EQ enable, plot, and
+band labels. Dynamics is still a stub. Playback has no EQ or D buttons.
 
 The Settings panel holds local fake state. It does not talk to the card.
 Every strip uses one fixed height, sized to the tallest Settings panel
@@ -257,17 +258,19 @@ dB fields reuse `VolumeFader`:
 - FX Send on inputs and playback, FX Return on outputs: mixer scale
 - Volume cal on Analog and Phones outputs: −6…+6 dB
 
-M/S Proc. and Phase R appear only while the strip is stereo.
+M/S Proc. and Phase R appear only while the strip is stereo. Autoset has
+the tooltip `Automatically set the input gain`.
 
 | Category | Settings fields |
 | --- | --- |
-| Input Mic/Line | 48V, Gain, Autoset, FX Send, M/S Proc., Phase L/R, Low Cut |
-| Input Inst/Line | Instr. / hi-Z, Reflevel +13/+19, Gain, Autoset, FX Send, M/S Proc., Phase L/R, Low Cut |
-| Input Analog | Reflevel +13/+19, Gain, Autoset, FX Send, M/S Proc., Phase L/R, Low Cut |
-| Input digital | FX Send, M/S Proc., Phase L/R, Low Cut |
+| Input Mic/Line | 48V, Gain, Autoset, FX Send, M/S Proc., Phase L/R |
+| Input Inst/Line | Instr. / hi-Z, Reflevel +13/+19, Gain, Autoset, FX Send, M/S Proc., Phase L/R |
+| Input Analog | Reflevel +13/+19, Gain, Autoset, FX Send, M/S Proc., Phase L/R |
+| Input digital | FX Send, M/S Proc., Phase L/R |
 | Playback | FX Send, Phase L/R, M/S Proc. |
-| Output Analog | Reflevel +4/+13/+19, FX Return, Phase L/R, Low Cut, Crossfeed, Volume cal |
-| Output Phones | Reflevel Low/High, FX Return, Phase L/R, Low Cut, Crossfeed, Volume cal |
-| Output digital | FX Return, Phase L/R, Low Cut |
+| Output Analog | Reflevel +4/+13/+19, FX Return, Phase L/R, Crossfeed, Volume cal |
+| Output Phones | Reflevel Low/High, FX Return, Phase L/R, Crossfeed, Volume cal |
+| Output digital | FX Return, Phase L/R |
 
-Low Cut has enable, slope 6/12/18/24 dB/o, and frequency 20…500 Hz.
+Low Cut lives in the EQ panel on Input and Output. It has enable, slope
+6/12/18/24 dB/o, and frequency 20…500 Hz. Playback has no Low Cut.

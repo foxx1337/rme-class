@@ -13,7 +13,6 @@ use crate::pair::VolumePair;
 use crate::strip::StripCategory;
 
 const SETTINGS_FADER_HEIGHT: Pixels = px(88.);
-const LOWCUT_SLOPES: [&str; 4] = ["6 dB/o", "12 dB/o", "18 dB/o", "24 dB/o"];
 
 fn gain_scale(max_db: f32) -> VolumeScale {
     VolumeScale {
@@ -44,9 +43,6 @@ pub struct SettingsPanel {
     ms_proc: bool,
     phase_l: bool,
     phase_r: bool,
-    lowcut: bool,
-    lowcut_slope: usize,
-    lowcut_freq: i16,
     reflevel: usize,
     crossfeed: i16,
     gain_db: f32,
@@ -122,9 +118,6 @@ impl SettingsPanel {
             ms_proc: false,
             phase_l: false,
             phase_r: false,
-            lowcut: false,
-            lowcut_slope: 1,
-            lowcut_freq: 80,
             reflevel: 0,
             crossfeed: 0,
             gain_db: 0.0,
@@ -203,6 +196,7 @@ impl Render for SettingsPanel {
                 Switch::new(SharedString::from(format!("{id}-autoset")))
                     .small()
                     .label("Autoset")
+                    .tooltip("Automatically set the input gain")
                     .checked(self.autoset)
                     .on_change(cx.listener(|this, checked, _, cx| {
                         this.autoset = *checked;
@@ -257,60 +251,6 @@ impl Render for SettingsPanel {
             );
         }
         body = body.child(phase);
-
-        if category.has_lowcut() {
-            body = body
-                .child(
-                    Switch::new(SharedString::from(format!("{id}-lowcut")))
-                        .small()
-                        .label("Low Cut")
-                        .checked(self.lowcut)
-                        .on_change(cx.listener(|this, checked, _, cx| {
-                            this.lowcut = *checked;
-                            cx.notify();
-                        })),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .gap_1()
-                        .children(LOWCUT_SLOPES.iter().enumerate().map(|(index, name)| {
-                            Button::new(SharedString::from(format!("{id}-slope-{index}")))
-                                .small()
-                                .label(*name)
-                                .selected(self.lowcut_slope == index)
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.lowcut_slope = index;
-                                    cx.notify();
-                                }))
-                        })),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_1()
-                        .child(
-                            Button::new(SharedString::from(format!("{id}-freq-down")))
-                                .small()
-                                .label("−")
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.lowcut_freq = (this.lowcut_freq - 10).max(20);
-                                    cx.notify();
-                                })),
-                        )
-                        .child(div().text_xs().child(format!("{} Hz", self.lowcut_freq)))
-                        .child(
-                            Button::new(SharedString::from(format!("{id}-freq-up")))
-                                .small()
-                                .label("+")
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.lowcut_freq = (this.lowcut_freq + 10).min(500);
-                                    cx.notify();
-                                })),
-                        ),
-                );
-        }
 
         if category.has_output_trim() {
             body = body.child(

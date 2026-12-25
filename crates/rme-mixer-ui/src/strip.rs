@@ -10,6 +10,7 @@ use gpui_kit::*;
 
 use crate::balance::BALANCE_HEIGHT;
 use crate::db::VolumeScale;
+use crate::eq::EqPanel;
 use crate::meter::LevelMeter;
 use crate::pair::{stereo_pair_name, VolumePair, FADER_HEIGHT};
 use crate::settings::SettingsPanel;
@@ -143,6 +144,7 @@ pub enum ChannelStripEvent {
 /// Per-strip chrome: mute, solo, selection, and pop-out panels.
 struct StripChrome {
     settings: Entity<SettingsPanel>,
+    eq: Option<Entity<EqPanel>>,
     mute: bool,
     solo: bool,
     selected: bool,
@@ -159,8 +161,12 @@ impl StripChrome {
     ) -> Self {
         let settings =
             cx.new(|cx| SettingsPanel::new(format!("{id}-settings"), category, pair, window, cx));
+        let eq = category
+            .has_eq_dyn()
+            .then(|| cx.new(|_| EqPanel::new(format!("{id}-eq"), category)));
         Self {
             settings,
+            eq,
             mute: false,
             solo: false,
             selected: false,
@@ -275,6 +281,7 @@ impl ChannelStrip {
                     self.stereo.selected,
                     self.stereo.popout,
                     self.stereo.settings.clone(),
+                    self.stereo.eq.clone(),
                 ),
             ),
             StripSide::Left => (
@@ -286,6 +293,7 @@ impl ChannelStrip {
                     self.left.selected,
                     self.left.popout,
                     self.left.settings.clone(),
+                    self.left.eq.clone(),
                 ),
             ),
             StripSide::Right => (
@@ -297,10 +305,11 @@ impl ChannelStrip {
                     self.right.selected,
                     self.right.popout,
                     self.right.settings.clone(),
+                    self.right.eq.clone(),
                 ),
             ),
         };
-        let (mute, solo, selected, popout, settings) = chrome_snapshot;
+        let (mute, solo, selected, popout, settings, eq) = chrome_snapshot;
 
         let faders = match side {
             StripSide::Stereo => self.pair.clone().into_any_element(),
@@ -406,6 +415,7 @@ impl ChannelStrip {
                         Button::new(SharedString::from(format!("{card_id}-mute")))
                             .small()
                             .label("M")
+                            .tooltip("Mute")
                             .selected(mute)
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 let chrome = this.chrome_mut(side);
@@ -418,6 +428,7 @@ impl ChannelStrip {
                         Button::new(SharedString::from(format!("{card_id}-solo")))
                             .small()
                             .label("S")
+                            .tooltip("Solo")
                             .selected(solo)
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 let chrome = this.chrome_mut(side);
@@ -454,6 +465,7 @@ impl ChannelStrip {
                             Button::new(SharedString::from(format!("{card_id}-eq")))
                                 .small()
                                 .label("EQ")
+                                .tooltip("Equalizer")
                                 .selected(popout == Some(PopoutKind::Eq))
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.toggle_popout(side, PopoutKind::Eq, cx);
@@ -463,6 +475,7 @@ impl ChannelStrip {
                             Button::new(SharedString::from(format!("{card_id}-dyn")))
                                 .small()
                                 .label("D")
+                                .tooltip("Dynamics")
                                 .selected(popout == Some(PopoutKind::Dynamics))
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.toggle_popout(side, PopoutKind::Dynamics, cx);
@@ -499,14 +512,13 @@ impl ChannelStrip {
                 );
             if kind == PopoutKind::Settings {
                 body = body.child(settings);
+            } else if kind == PopoutKind::Eq {
+                if let Some(eq) = eq {
+                    body = body.child(eq);
+                }
             } else {
-                let lines: &[&str] = match kind {
-                    PopoutKind::Eq => &["EQ enable", "Plot", "Band 1/2/3", "Low Cut"],
-                    PopoutKind::Dynamics => &["Dynamics", "Compressor", "Expander", "Auto Level"],
-                    PopoutKind::Settings => &[],
-                };
-                for line in lines {
-                    body = body.child(div().text_xs().text_color(theme.foreground).child(*line));
+                for line in ["Dynamics", "Compressor", "Expander", "Auto Level"] {
+                    body = body.child(div().text_xs().text_color(theme.foreground).child(line));
                 }
                 body = body.child(
                     div()
