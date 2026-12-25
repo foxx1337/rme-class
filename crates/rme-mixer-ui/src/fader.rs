@@ -32,6 +32,18 @@ pub enum VolumeFaderEvent {
     Release(f32),
 }
 
+/// Drag token so pointer motion continues after the track loses hover.
+#[derive(Clone)]
+struct FaderDrag {
+    id: SharedString,
+}
+
+impl Render for FaderDrag {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        Empty
+    }
+}
+
 /// Single vertical fader. `-inf` sits at the bottom of the travel.
 pub struct VolumeFader {
     id: SharedString,
@@ -163,6 +175,25 @@ impl VolumeFader {
         if self.dragging {
             self.apply_pointer(event.position, true, !event.modifiers.shift, window, cx);
         }
+    }
+
+    fn on_drag_move(
+        &mut self,
+        event: &DragMoveEvent<FaderDrag>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if event.drag(cx).id != self.id {
+            return;
+        }
+        self.dragging = true;
+        self.apply_pointer(
+            event.event.position,
+            false,
+            !event.event.modifiers.shift,
+            window,
+            cx,
+        );
     }
 
     fn on_key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -387,6 +418,16 @@ impl Render for VolumeFader {
                             .on_mouse_move(cx.listener(Self::on_mouse_move))
                             .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up))
                             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))
+                            .on_drag(
+                                FaderDrag {
+                                    id: self.id.clone(),
+                                },
+                                |drag, _, _, cx| {
+                                    cx.stop_propagation();
+                                    cx.new(|_| drag.clone())
+                                },
+                            )
+                            .on_drag_move(cx.listener(Self::on_drag_move))
                             .on_prepaint(move |bounds, _, cx| {
                                 entity.update(cx, |this, _| {
                                     this.track_bounds = Some(bounds);

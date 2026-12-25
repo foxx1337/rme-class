@@ -25,6 +25,10 @@ mix-send and output-volume scale:
 The track is linear in dB. `-inf` sits at the bottom. Values at or below
 −65.0 dB collapse to `-inf`. Values above +6.0 dB clamp to +6.0 dB.
 
+Dragging updates live through the whole travel, including +6.0 dB at the top
+and `-inf` at the floor. Pointer motion continues if the drag leaves the
+track, and positions past either end clamp to that end.
+
 `VolumeFader` in `fader.rs` is the single vertical control: track, thumb, and
 a numeric box to the right of the track. Default travel is 220 px.
 
