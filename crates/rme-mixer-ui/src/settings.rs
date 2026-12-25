@@ -7,13 +7,12 @@ use gpui_kit::component::ActiveTheme;
 use gpui_kit::component::Sizable as _;
 use gpui_kit::*;
 
-use crate::balance::BalanceControl;
 use crate::db::VolumeScale;
 use crate::fader::{VolumeFader, VolumeFaderEvent};
 use crate::pair::VolumePair;
 use crate::strip::StripCategory;
 
-const SETTINGS_FADER_HEIGHT: Pixels = px(140.);
+const SETTINGS_FADER_HEIGHT: Pixels = px(160.);
 const LOWCUT_SLOPES: [&str; 4] = ["6 dB/o", "12 dB/o", "18 dB/o", "24 dB/o"];
 
 fn gain_scale(max_db: f32) -> VolumeScale {
@@ -56,7 +55,6 @@ pub struct SettingsPanel {
     gain: Option<Entity<VolumeFader>>,
     fx: Entity<VolumeFader>,
     volume_cal: Option<Entity<VolumeFader>>,
-    width: Entity<BalanceControl>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -93,8 +91,6 @@ impl SettingsPanel {
                     .height(SETTINGS_FADER_HEIGHT)
             })
         });
-        let width = cx.new(|cx| BalanceControl::new(format!("{id}-width"), 0, cx));
-
         let mut subscriptions = Vec::new();
         if let Some(gain) = &gain {
             subscriptions.push(cx.subscribe(gain, |this, _, event: &VolumeFaderEvent, cx| {
@@ -137,7 +133,6 @@ impl SettingsPanel {
             gain,
             fx,
             volume_cal,
-            width,
             _subscriptions: subscriptions,
         }
     }
@@ -155,18 +150,7 @@ impl Render for SettingsPanel {
         let id = self.id.clone();
         let ref_names = category.reflevel_names();
 
-        let mut body = div().flex().flex_col().gap_2().child(
-            Switch::new(SharedString::from(format!("{id}-stereo")))
-                .small()
-                .label("Stereo")
-                .checked(stereo)
-                .on_change(cx.listener(|this, checked, window, cx| {
-                    this.pair.update(cx, |pair, cx| {
-                        pair.set_stereo(*checked, window, cx);
-                    });
-                    cx.notify();
-                })),
-        );
+        let mut body = div().flex().flex_col().gap_2();
 
         if category.has_48v() {
             body = body.child(
@@ -237,32 +221,17 @@ impl Render for SettingsPanel {
         }
         body = body.child(faders);
 
-        if stereo {
+        if stereo && category.has_ms() {
             body = body.child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(theme.muted_foreground)
-                            .child("Width"),
-                    )
-                    .child(self.width.clone()),
+                Switch::new(SharedString::from(format!("{id}-ms")))
+                    .small()
+                    .label("M/S Proc.")
+                    .checked(self.ms_proc)
+                    .on_change(cx.listener(|this, checked, _, cx| {
+                        this.ms_proc = *checked;
+                        cx.notify();
+                    })),
             );
-            if category.has_ms() {
-                body = body.child(
-                    Switch::new(SharedString::from(format!("{id}-ms")))
-                        .small()
-                        .label("M/S Proc.")
-                        .checked(self.ms_proc)
-                        .on_change(cx.listener(|this, checked, _, cx| {
-                            this.ms_proc = *checked;
-                            cx.notify();
-                        })),
-                );
-            }
         }
 
         let mut phase = div().flex().gap_1().child(

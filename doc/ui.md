@@ -238,24 +238,25 @@ immediately to the right of the strip. EQ and dynamics panels are still
 stubs. Playback has no EQ or D buttons.
 
 The Settings panel holds local fake state. It does not talk to the card.
+The pop-out is the same height as the strip. Stereo and balance stay on the
+strip and are not repeated in Settings.
 dB fields reuse `VolumeFader`:
 
 - Input gain: Mic/Line 0…75 dB, Inst/Line and Analog 0…24 dB
 - FX Send on inputs and playback, FX Return on outputs: mixer scale
 - Volume cal on Analog and Phones outputs: −6…+6 dB
 
-Width uses the same −100…100 control as balance, and appears only while
-stereo is on. M/S Proc. and Phase R also appear only while stereo is on.
+M/S Proc. and Phase R appear only while the strip is stereo.
 
 | Category | Settings fields |
 | --- | --- |
-| Input Mic/Line | Stereo, 48V, Gain, Autoset, FX Send, Width, M/S Proc., Phase L/R, Low Cut |
-| Input Inst/Line | Stereo, Instr. / hi-Z, Reflevel +13/+19, Gain, Autoset, FX Send, Width, M/S Proc., Phase L/R, Low Cut |
-| Input Analog | Stereo, Reflevel +13/+19, Gain, Autoset, FX Send, Width, M/S Proc., Phase L/R, Low Cut |
-| Input digital | Stereo, FX Send, Width, M/S Proc., Phase L/R, Low Cut |
-| Playback | Stereo, Width, FX Send, Phase L/R, M/S Proc. |
-| Output Analog | Stereo, Reflevel +4/+13/+19, FX Return, Width, Phase L/R, Low Cut, Crossfeed, Volume cal |
-| Output Phones | Stereo, Reflevel Low/High, FX Return, Width, Phase L/R, Low Cut, Crossfeed, Volume cal |
-| Output digital | Stereo, FX Return, Width, Phase L/R, Low Cut |
+| Input Mic/Line | 48V, Gain, Autoset, FX Send, M/S Proc., Phase L/R, Low Cut |
+| Input Inst/Line | Instr. / hi-Z, Reflevel +13/+19, Gain, Autoset, FX Send, M/S Proc., Phase L/R, Low Cut |
+| Input Analog | Reflevel +13/+19, Gain, Autoset, FX Send, M/S Proc., Phase L/R, Low Cut |
+| Input digital | FX Send, M/S Proc., Phase L/R, Low Cut |
+| Playback | FX Send, Phase L/R, M/S Proc. |
+| Output Analog | Reflevel +4/+13/+19, FX Return, Phase L/R, Low Cut, Crossfeed, Volume cal |
+| Output Phones | Reflevel Low/High, FX Return, Phase L/R, Low Cut, Crossfeed, Volume cal |
+| Output digital | FX Return, Phase L/R, Low Cut |
 
 Low Cut has enable, slope 6/12/18/24 dB/o, and frequency 20…500 Hz.

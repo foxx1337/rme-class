@@ -1,5 +1,6 @@
 //! Channel-strip shell for one UCX II category.
 
+use gpui_kit::base::ElementExt;
 use gpui_kit::base::Selectable;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::ActiveTheme;
@@ -145,6 +146,7 @@ pub struct ChannelStrip {
     solo: bool,
     selected: bool,
     popout: Option<PopoutKind>,
+    strip_height: Option<Pixels>,
 }
 
 impl EventEmitter<ChannelStripEvent> for ChannelStrip {}
@@ -189,6 +191,7 @@ impl ChannelStrip {
             solo: false,
             selected: false,
             popout: None,
+            strip_height: None,
         }
     }
 
@@ -234,9 +237,19 @@ impl Render for ChannelStrip {
         let selected = self.selected;
         let category = self.category;
         let id = self.id.clone();
+        let strip_height = self.strip_height;
+        let entity = cx.entity().clone();
 
         let strip = div()
             .id(SharedString::from(format!("{id}-card")))
+            .on_prepaint(move |bounds, _, cx| {
+                entity.update(cx, |this, cx| {
+                    if this.strip_height != Some(bounds.size.height) {
+                        this.strip_height = Some(bounds.size.height);
+                        cx.notify();
+                    }
+                });
+            })
             .flex()
             .flex_col()
             .gap_1()
@@ -340,6 +353,7 @@ impl Render for ChannelStrip {
 
         let panel = popout.map(|kind| {
             let mut body = div()
+                .id(SharedString::from(format!("{id}-popout")))
                 .flex()
                 .flex_col()
                 .gap_1()
@@ -349,6 +363,8 @@ impl Render for ChannelStrip {
                 .border_color(theme.border)
                 .bg(theme.background)
                 .min_w(px(180.))
+                .overflow_y_scroll()
+                .when_some(strip_height, |this, height| this.h(height))
                 .child(
                     div()
                         .text_sm()
