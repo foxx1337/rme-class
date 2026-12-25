@@ -230,8 +230,10 @@ A joined stereo pair is one strip:
 - Category label and pair name
 - Mute (`M`) and solo (`S`), with tooltips `Mute` and `Solo`
 - Stereo toggle, balance, meters, and the linked fader
+- Settings, EQ, and D stacked vertically to the right of the volume slider.
+  Settings uses `⚙` with tooltip `Settings`. EQ and D keep tooltips
+  `Equalizer` and `Dynamics`. Playback has Settings only.
 - A stub submix label `Analog 1/2` on Input and Playback only
-- `Settings`, and on Input and Output also `EQ` and `D`, with tooltips `Equalizer` and `Dynamics`
 
 Turning Stereo off splits the pair into two independent mono strips. Each
 mono strip keeps its own Stereo toggle, mute, solo, fader, and Settings /

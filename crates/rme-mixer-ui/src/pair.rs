@@ -173,6 +173,14 @@ impl VolumePair {
         self.right.clone()
     }
 
+    pub fn linked_fader(&self) -> Entity<VolumeFader> {
+        self.linked.clone()
+    }
+
+    pub fn balance(&self) -> Entity<crate::balance::BalanceControl> {
+        self.balance.clone()
+    }
+
     pub fn peaks(&self) -> (f32, f32) {
         (self.peak_l, self.peak_r)
     }

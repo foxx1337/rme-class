@@ -11,7 +11,7 @@ use gpui_kit::*;
 use crate::balance::BALANCE_HEIGHT;
 use crate::db::VolumeScale;
 use crate::eq::EqPanel;
-use crate::meter::LevelMeter;
+use crate::meter::{LevelMeter, MeterPair};
 use crate::pair::{stereo_pair_name, VolumePair, FADER_HEIGHT};
 use crate::settings::SettingsPanel;
 use crate::stereo::StereoVolume;
@@ -271,6 +271,8 @@ impl ChannelStrip {
         let (peak_l, peak_r) = pair.peaks();
         let left_fader = pair.left_fader();
         let right_fader = pair.right_fader();
+        let linked_fader = pair.linked_fader();
+        let balance = pair.balance();
         let (card_id, title, chrome_snapshot) = match side {
             StripSide::Stereo => (
                 format!("{}-stereo", self.id),
@@ -311,8 +313,78 @@ impl ChannelStrip {
         };
         let (mute, solo, selected, popout, settings, eq) = chrome_snapshot;
 
+        let popout_buttons = div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .h(FADER_HEIGHT)
+            .child(
+                Button::new(SharedString::from(format!("{card_id}-settings")))
+                    .small()
+                    .compact()
+                    .label("⚙")
+                    .tooltip("Settings")
+                    .selected(popout == Some(PopoutKind::Settings))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.toggle_popout(side, PopoutKind::Settings, cx);
+                    })),
+            )
+            .when(category.has_eq_dyn(), |this| {
+                this.child(
+                    Button::new(SharedString::from(format!("{card_id}-eq")))
+                        .small()
+                        .compact()
+                        .label("EQ")
+                        .tooltip("Equalizer")
+                        .selected(popout == Some(PopoutKind::Eq))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.toggle_popout(side, PopoutKind::Eq, cx);
+                        })),
+                )
+                .child(
+                    Button::new(SharedString::from(format!("{card_id}-dyn")))
+                        .small()
+                        .compact()
+                        .label("D")
+                        .tooltip("Dynamics")
+                        .selected(popout == Some(PopoutKind::Dynamics))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.toggle_popout(side, PopoutKind::Dynamics, cx);
+                        })),
+                )
+            });
+
         let faders = match side {
-            StripSide::Stereo => self.pair.clone().into_any_element(),
+            StripSide::Stereo => div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(
+                    Switch::new(SharedString::from(format!("{card_id}-stereo")))
+                        .small()
+                        .label("Stereo")
+                        .checked(true)
+                        .on_change(cx.listener(|this, checked: &bool, window, cx| {
+                            if !*checked {
+                                this.pair
+                                    .update(cx, |pair, cx| pair.set_stereo(false, window, cx));
+                            }
+                        })),
+                )
+                .child(balance)
+                .child(
+                    div()
+                        .flex()
+                        .items_end()
+                        .gap_1()
+                        .child(
+                            MeterPair::new(format!("{card_id}-meters"), peak_l, peak_r)
+                                .height(FADER_HEIGHT),
+                        )
+                        .child(linked_fader)
+                        .child(popout_buttons),
+                )
+                .into_any_element(),
             StripSide::Left => div()
                 .flex()
                 .flex_col()
@@ -339,7 +411,8 @@ impl ChannelStrip {
                             LevelMeter::new(format!("{card_id}-meter"), peak_l)
                                 .height(FADER_HEIGHT),
                         )
-                        .child(left_fader),
+                        .child(left_fader)
+                        .child(popout_buttons),
                 )
                 .into_any_element(),
             StripSide::Right => div()
@@ -368,7 +441,8 @@ impl ChannelStrip {
                             LevelMeter::new(format!("{card_id}-meter"), peak_r)
                                 .height(FADER_HEIGHT),
                         )
-                        .child(right_fader),
+                        .child(right_fader)
+                        .child(popout_buttons),
                 )
                 .into_any_element(),
         };
@@ -446,43 +520,7 @@ impl ChannelStrip {
                         .text_color(theme.muted_foreground)
                         .child("Analog 1/2"),
                 )
-            })
-            .child(
-                div()
-                    .flex()
-                    .gap_1()
-                    .child(
-                        Button::new(SharedString::from(format!("{card_id}-settings")))
-                            .small()
-                            .label("Settings")
-                            .selected(popout == Some(PopoutKind::Settings))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.toggle_popout(side, PopoutKind::Settings, cx);
-                            })),
-                    )
-                    .when(category.has_eq_dyn(), |this| {
-                        this.child(
-                            Button::new(SharedString::from(format!("{card_id}-eq")))
-                                .small()
-                                .label("EQ")
-                                .tooltip("Equalizer")
-                                .selected(popout == Some(PopoutKind::Eq))
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.toggle_popout(side, PopoutKind::Eq, cx);
-                                })),
-                        )
-                        .child(
-                            Button::new(SharedString::from(format!("{card_id}-dyn")))
-                                .small()
-                                .label("D")
-                                .tooltip("Dynamics")
-                                .selected(popout == Some(PopoutKind::Dynamics))
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.toggle_popout(side, PopoutKind::Dynamics, cx);
-                                })),
-                        )
-                    }),
-            );
+            });
 
         let panel = popout.map(|kind| {
             let mut body = div()
