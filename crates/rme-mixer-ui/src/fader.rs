@@ -4,6 +4,7 @@ use gpui_kit::base::ElementExt;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::component::Sizable as _;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::db::VolumeScale;
@@ -11,7 +12,7 @@ use crate::db::VolumeScale;
 const TRACK_WIDTH: f32 = 6.0;
 const THUMB_WIDTH: f32 = 20.0;
 const THUMB_HEIGHT: f32 = 12.0;
-const TRACK_HIT_WIDTH: f32 = 24.0;
+const TRACK_HIT_WIDTH: f32 = 28.0;
 const INPUT_WIDTH: f32 = 52.0;
 const DEFAULT_HEIGHT: f32 = 220.0;
 
@@ -20,6 +21,8 @@ const TRACK_FILL: u32 = 0x2563eb;
 const THUMB_BG: u32 = 0xf4f4f5;
 const THUMB_BORDER: u32 = 0x18181b;
 const ZERO_TICK: u32 = 0xa1a1aa;
+const FOCUS_RING: u32 = 0x2563eb;
+const PAGE_STEPS: f32 = 10.0;
 
 /// Events from a [`VolumeFader`].
 #[derive(Clone, Copy, Debug)]
@@ -152,6 +155,36 @@ impl VolumeFader {
         }
     }
 
+    fn on_key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if event.keystroke.modifiers.modified() {
+            return;
+        }
+        let next = match event.keystroke.key.as_str() {
+            "right" | "up" => self.scale.step_by(self.value_db, 1.0),
+            "left" | "down" => self.scale.step_by(self.value_db, -1.0),
+            "pageup" => self.scale.step_by(self.value_db, PAGE_STEPS),
+            "pagedown" => self.scale.step_by(self.value_db, -PAGE_STEPS),
+            "home" => self.scale.normalize(self.scale.min_db),
+            "end" => self.scale.normalize(self.scale.max_db),
+            _ => return,
+        };
+        self.apply_key_value(next, window, cx);
+        cx.stop_propagation();
+    }
+
+    fn apply_key_value(&mut self, db: f32, window: &mut Window, cx: &mut Context<Self>) {
+        let changed = self.scale.thumb_db(db) != self.scale.thumb_db(self.value_db)
+            || self.scale.is_neg_inf(db) != self.scale.is_neg_inf(self.value_db);
+        if !changed {
+            return;
+        }
+        self.value_db = db;
+        cx.emit(VolumeFaderEvent::Change(self.value_db));
+        cx.emit(VolumeFaderEvent::Release(self.value_db));
+        self.write_input(window, cx);
+        cx.notify();
+    }
+
     fn on_input_event(
         &mut self,
         state: &Entity<InputState>,
@@ -216,8 +249,9 @@ impl VolumeFader {
 }
 
 impl Render for VolumeFader {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
+        let focused = self.focus_handle.is_focused(window);
         let fraction = self.scale.fraction(self.value_db);
         let zero_frac = self.scale.fraction(0.0);
         let entity = cx.entity().clone();
@@ -250,7 +284,12 @@ impl Render for VolumeFader {
                             .relative()
                             .w(px(TRACK_HIT_WIDTH))
                             .h(track_h)
+                            .rounded_md()
                             .cursor_pointer()
+                            .when(focused, |this| {
+                                this.border_2().border_color(rgb(FOCUS_RING))
+                            })
+                            .on_key_down(cx.listener(Self::on_key_down))
                             .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
                             .on_mouse_move(cx.listener(Self::on_mouse_move))
                             .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up))
@@ -299,7 +338,11 @@ impl Render for VolumeFader {
                                     .rounded_sm()
                                     .bg(rgb(THUMB_BG))
                                     .border_1()
-                                    .border_color(rgb(THUMB_BORDER)),
+                                    .border_color(if focused {
+                                        rgb(FOCUS_RING)
+                                    } else {
+                                        rgb(THUMB_BORDER)
+                                    }),
                             ),
                     )
                     .child(

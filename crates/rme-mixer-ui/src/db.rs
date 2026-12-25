@@ -78,6 +78,11 @@ impl VolumeScale {
         self.normalize(db)
     }
 
+    /// Move `db` by `steps` fader steps. `-inf` is treated as `min_db`.
+    pub fn step_by(self, db: f32, steps: f32) -> f32 {
+        self.normalize(self.thumb_db(db) + steps * self.step_db)
+    }
+
     /// Map a pointer Y in a top-origin track to dB. Top is `max_db`.
     pub fn db_from_track_y(self, y: f32, height: f32) -> f32 {
         if height <= 0.0 {
@@ -180,5 +185,18 @@ mod tests {
         assert!(s.is_neg_inf(s.db_from_track_y(100.0, 100.0)));
         let mid = s.db_from_track_y(50.0, 100.0);
         assert!((s.thumb_db(mid) - (-29.5)).abs() < 0.15);
+    }
+
+    #[test]
+    fn step_by_leaves_inf_and_clamps() {
+        let s = VolumeScale::mixer();
+        assert!((s.step_by(0.0, 1.0) - 0.1).abs() < 1e-5);
+        assert!((s.step_by(0.0, -1.0) + 0.1).abs() < 1e-5);
+        assert!((s.step_by(0.0, 10.0) - 1.0).abs() < 1e-5);
+        assert!((s.step_by(f32::NEG_INFINITY, 1.0) + 64.9).abs() < 1e-5);
+        assert!(s.step_by(f32::NEG_INFINITY, -1.0).is_infinite());
+        assert!((s.step_by(6.0, 1.0) - 6.0).abs() < 1e-5);
+        assert!(s.normalize(s.min_db).is_infinite());
+        assert!((s.normalize(s.max_db) - 6.0).abs() < 1e-5);
     }
 }
