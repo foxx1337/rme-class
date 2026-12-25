@@ -261,7 +261,7 @@ holds Low Cut enable, slope, and frequency, plus stub EQ enable, plot, and
 band labels. Dynamics is still a stub. Playback has no EQ or D buttons.
 
 The Settings panel holds local fake state. It does not talk to the card.
-Every strip uses one fixed size: 132 px wide and 360 px tall. Stereo and
+Every strip uses one fixed size: 116 px wide and 360 px tall. Stereo and
 mono cards share that width, including when Stereo is switched. Stereo
 and the fader extend to the right edge of the strip. Settings, EQ, and D
 stack just to the right of the slider, and the bottom of D aligns with
