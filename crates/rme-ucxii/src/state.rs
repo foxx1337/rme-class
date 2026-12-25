@@ -3,10 +3,14 @@
 use std::collections::HashMap;
 
 use crate::convert::{
-    decode_ui_value, dsp_load, dsp_vers, durec_position, durec_space_gb, meter_pair,
-    sample_rate_from_index, Value,
+    ctlroom_mainout_name, decode_ui_value, dsp_load, dsp_vers, durec_position, durec_space_gb,
+    enum_name, from_fixed, gain_db, meter_pair, sample_rate_from_index, scale_for, Value,
+    CLOCK_SOURCES,
 };
-use crate::map::{input_info, output_info, reg_to_ctl, Control, Mapped, INPUTS, OUTPUTS, SOURCES};
+use crate::map::{
+    ctl_to_reg, input_info, output_info, reg_to_ctl, Control, InputFlags, Mapped, OutputFlags,
+    Target, INPUTS, OUTPUTS, SOURCES,
+};
 use crate::mix::{apply_newmix, mix_send_for, MixMatrix, MixSend, SourceFlags};
 
 /// Connection status reported to the UI.
@@ -159,12 +163,182 @@ pub enum Event {
     Refreshed,
 }
 
+/// Optional restore after refresh for fields the dump does not recover.
+#[derive(Clone, Debug, Default)]
+pub struct RestoreHint {
+    pub playback_stereo: Option<[bool; OUTPUTS]>,
+    pub playback_mute: Option<[bool; OUTPUTS]>,
+    pub widths: Option<[i16; SOURCES]>,
+    pub input_names: Option<[String; INPUTS]>,
+    pub output_names: Option<[String; OUTPUTS]>,
+}
+
+/// EQ / dynamics / autolevel / lowcut block with UI units.
+#[derive(Clone, Debug, Default)]
+pub struct ChannelFx {
+    pub lowcut: bool,
+    pub lowcut_freq: i16,
+    pub lowcut_slope: i16,
+    pub eq: bool,
+    pub eq_band1_type: i16,
+    pub eq_band1_gain_db: f32,
+    pub eq_band1_freq: i16,
+    pub eq_band1_q: f32,
+    pub eq_band2_gain_db: f32,
+    pub eq_band2_freq: i16,
+    pub eq_band2_q: f32,
+    pub eq_band3_type: i16,
+    pub eq_band3_gain_db: f32,
+    pub eq_band3_freq: i16,
+    pub eq_band3_q: f32,
+    pub dynamics: bool,
+    pub dynamics_gain_db: f32,
+    pub dynamics_attack: i16,
+    pub dynamics_release: i16,
+    pub dynamics_comp_thres_db: f32,
+    pub dynamics_comp_ratio: f32,
+    pub dynamics_exp_thres_db: f32,
+    pub dynamics_exp_ratio: f32,
+    pub autolevel: bool,
+    pub autolevel_max_gain_db: f32,
+    pub autolevel_headroom_db: f32,
+    pub autolevel_rise_time: f32,
+}
+
+/// Typed hardware input strip in UI units.
+#[derive(Clone, Debug)]
+pub struct InputStrip {
+    pub index: u8,
+    pub name: String,
+    pub mute: bool,
+    pub stereo: bool,
+    pub width: i16,
+    pub phase: bool,
+    pub record: bool,
+    pub playchan: i16,
+    pub ms_proc: bool,
+    pub fx_send_db: f32,
+    pub gain_db: Option<f32>,
+    pub phantom_48v: Option<bool>,
+    pub reflevel: Option<i16>,
+    pub reflevel_name: Option<&'static str>,
+    pub autoset: Option<bool>,
+    pub hi_z: Option<bool>,
+    pub fx: ChannelFx,
+}
+
+impl Default for InputStrip {
+    fn default() -> Self {
+        Self {
+            index: 0,
+            name: String::new(),
+            mute: false,
+            stereo: false,
+            width: 100,
+            phase: false,
+            record: false,
+            playchan: 0,
+            ms_proc: false,
+            fx_send_db: 0.0,
+            gain_db: None,
+            phantom_48v: None,
+            reflevel: None,
+            reflevel_name: None,
+            autoset: None,
+            hi_z: None,
+            fx: ChannelFx::default(),
+        }
+    }
+}
+
+/// Typed hardware output strip in UI units.
+#[derive(Clone, Debug)]
+pub struct OutputStrip {
+    pub index: u8,
+    pub name: String,
+    pub volume_db: f32,
+    pub pan: i16,
+    pub mute: bool,
+    pub stereo: bool,
+    pub phase: bool,
+    pub record: bool,
+    pub playchan: i16,
+    pub fx_return_db: f32,
+    pub reflevel: Option<i16>,
+    pub reflevel_name: Option<&'static str>,
+    pub crossfeed: i16,
+    pub volume_cal_db: f32,
+    pub fx: ChannelFx,
+}
+
+impl Default for OutputStrip {
+    fn default() -> Self {
+        Self {
+            index: 0,
+            name: String::new(),
+            volume_db: 0.0,
+            pan: 0,
+            mute: false,
+            stereo: false,
+            phase: false,
+            record: false,
+            playchan: 0,
+            fx_return_db: 0.0,
+            reflevel: None,
+            reflevel_name: None,
+            crossfeed: 0,
+            volume_cal_db: 0.0,
+            fx: ChannelFx::default(),
+        }
+    }
+}
+
+/// Playback strip. Stereo, mute, and width are local-only.
+#[derive(Clone, Debug)]
+pub struct PlaybackStrip {
+    pub index: u8,
+    pub mute: bool,
+    pub stereo: bool,
+    pub width: i16,
+}
+
+impl Default for PlaybackStrip {
+    fn default() -> Self {
+        Self {
+            index: 0,
+            mute: false,
+            stereo: true,
+            width: 100,
+        }
+    }
+}
+
+/// Converted global mixer blocks.
+#[derive(Clone, Debug, Default)]
+pub struct Globals {
+    pub reverb: bool,
+    pub reverb_type: i16,
+    pub echo: bool,
+    pub echo_type: i16,
+    pub clock_source: i16,
+    pub clock_source_name: Option<&'static str>,
+    pub sample_rate: u32,
+    pub control_room_main_out: i16,
+    pub control_room_main_out_name: Option<&'static str>,
+    pub control_room_dim: bool,
+}
+
 /// Complete mixer snapshot.
 #[derive(Clone, Debug)]
 pub struct UcxiiState {
     pub connected: bool,
     pub connection: ConnectionState,
     pub registers: HashMap<u16, i16>,
+    pub inputs: [InputStrip; INPUTS],
+    pub outputs: [OutputStrip; OUTPUTS],
+    pub playbacks: [PlaybackStrip; OUTPUTS],
+    pub mix_sends: [[MixSend; SOURCES]; OUTPUTS],
+    pub globals: Globals,
     pub input_names: [String; INPUTS],
     pub output_names: [String; OUTPUTS],
     pub sources: SourceFlags,
@@ -198,10 +372,26 @@ impl Default for UcxiiState {
         for i in 0..OUTPUTS {
             output_names[i] = output_info(i).unwrap().name.to_string();
         }
-        Self {
+        let mut state = Self {
             connected: false,
             connection: ConnectionState::Disconnected,
             registers: HashMap::new(),
+            inputs: std::array::from_fn(|i| InputStrip {
+                index: i as u8,
+                name: input_names[i].clone(),
+                ..InputStrip::default()
+            }),
+            outputs: std::array::from_fn(|i| OutputStrip {
+                index: i as u8,
+                name: output_names[i].clone(),
+                ..OutputStrip::default()
+            }),
+            playbacks: std::array::from_fn(|i| PlaybackStrip {
+                index: i as u8,
+                ..PlaybackStrip::default()
+            }),
+            mix_sends: [[MixSend::default(); SOURCES]; OUTPUTS],
+            globals: Globals::default(),
             input_names,
             output_names,
             sources: SourceFlags::default(),
@@ -223,7 +413,9 @@ impl Default for UcxiiState {
             autolevel_meters: [0; SOURCES],
             meter_demand: MeterDemand::default(),
             sample_rate: 0,
-        }
+        };
+        state.rebuild_ui();
+        state
     }
 }
 
@@ -242,9 +434,11 @@ impl UcxiiState {
         }
 
         let Some(mapped) = reg_to_ctl(reg) else {
+            self.rebuild_ui();
             return events;
         };
         if mapped.control == Control::Unknown {
+            self.rebuild_ui();
             return events;
         }
 
@@ -421,7 +615,196 @@ impl UcxiiState {
             raw: val,
             value: decode_ui_value(mapped.control, val),
         });
+        self.rebuild_ui();
         events
+    }
+
+    /// Overlay local-only restore fields the hardware dump does not recover.
+    pub fn apply_restore(&mut self, hint: &RestoreHint) {
+        if let Some(stereo) = hint.playback_stereo {
+            for i in 0..OUTPUTS {
+                self.sources.stereo[INPUTS + i] = stereo[i];
+            }
+        }
+        if let Some(mute) = hint.playback_mute {
+            for i in 0..OUTPUTS {
+                self.sources.mute[INPUTS + i] = mute[i];
+            }
+        }
+        if let Some(widths) = hint.widths {
+            self.sources.width = widths;
+        }
+        if let Some(names) = &hint.input_names {
+            self.input_names = names.clone();
+        }
+        if let Some(names) = &hint.output_names {
+            self.output_names = names.clone();
+        }
+        self.rebuild_ui();
+    }
+
+    fn ctl_raw(&self, ctl: Control, target: Target) -> Option<i16> {
+        ctl_to_reg(ctl, target).ok().and_then(|reg| self.raw(reg))
+    }
+
+    fn ctl_bool(&self, ctl: Control, target: Target) -> bool {
+        self.ctl_raw(ctl, target).unwrap_or(0) != 0
+    }
+
+    fn ctl_i16(&self, ctl: Control, target: Target) -> i16 {
+        self.ctl_raw(ctl, target).unwrap_or(0)
+    }
+
+    fn ctl_scaled(&self, ctl: Control, target: Target) -> f32 {
+        let raw = self.ctl_i16(ctl, target);
+        if let Some(scale) = scale_for(ctl) {
+            from_fixed(raw, scale)
+        } else {
+            raw as f32
+        }
+    }
+
+    fn read_fx(&self, target: Target) -> ChannelFx {
+        ChannelFx {
+            lowcut: self.ctl_bool(Control::Lowcut, target),
+            lowcut_freq: self.ctl_i16(Control::LowcutFreq, target),
+            lowcut_slope: self.ctl_i16(Control::LowcutSlope, target),
+            eq: self.ctl_bool(Control::Eq, target),
+            eq_band1_type: self.ctl_i16(Control::EqBand1Type, target),
+            eq_band1_gain_db: self.ctl_scaled(Control::EqBand1Gain, target),
+            eq_band1_freq: self.ctl_i16(Control::EqBand1Freq, target),
+            eq_band1_q: self.ctl_scaled(Control::EqBand1Q, target),
+            eq_band2_gain_db: self.ctl_scaled(Control::EqBand2Gain, target),
+            eq_band2_freq: self.ctl_i16(Control::EqBand2Freq, target),
+            eq_band2_q: self.ctl_scaled(Control::EqBand2Q, target),
+            eq_band3_type: self.ctl_i16(Control::EqBand3Type, target),
+            eq_band3_gain_db: self.ctl_scaled(Control::EqBand3Gain, target),
+            eq_band3_freq: self.ctl_i16(Control::EqBand3Freq, target),
+            eq_band3_q: self.ctl_scaled(Control::EqBand3Q, target),
+            dynamics: self.ctl_bool(Control::Dynamics, target),
+            dynamics_gain_db: self.ctl_scaled(Control::DynamicsGain, target),
+            dynamics_attack: self.ctl_i16(Control::DynamicsAttack, target),
+            dynamics_release: self.ctl_i16(Control::DynamicsRelease, target),
+            dynamics_comp_thres_db: self.ctl_scaled(Control::DynamicsCompThres, target),
+            dynamics_comp_ratio: self.ctl_scaled(Control::DynamicsCompRatio, target),
+            dynamics_exp_thres_db: self.ctl_scaled(Control::DynamicsExpThres, target),
+            dynamics_exp_ratio: self.ctl_scaled(Control::DynamicsExpRatio, target),
+            autolevel: self.ctl_bool(Control::Autolevel, target),
+            autolevel_max_gain_db: self.ctl_scaled(Control::AutolevelMaxGain, target),
+            autolevel_headroom_db: self.ctl_scaled(Control::AutolevelHeadroom, target),
+            autolevel_rise_time: self.ctl_scaled(Control::AutolevelRiseTime, target),
+        }
+    }
+
+    /// Rebuild typed strips, mix sends, and converted globals from registers and local state.
+    pub fn rebuild_ui(&mut self) {
+        for i in 0..INPUTS {
+            let info = input_info(i).unwrap();
+            let flags = InputFlags(info.flags);
+            let target = Target::Input(i as u8);
+            let reflevel = if flags.has(InputFlags::REFLEVEL) {
+                self.ctl_raw(Control::InputReflevel, target)
+                    .map(|v| v & 0xf)
+            } else {
+                None
+            };
+            self.inputs[i] = InputStrip {
+                index: i as u8,
+                name: self.input_names[i].clone(),
+                mute: self.sources.mute[i] || self.ctl_bool(Control::InputMute, target),
+                stereo: self.sources.stereo[i],
+                width: self.sources.width[i],
+                phase: self.ctl_bool(Control::InputPhase, target),
+                record: self.ctl_bool(Control::InputRecord, target),
+                playchan: self.ctl_i16(Control::InputPlaychan, target),
+                ms_proc: self.ctl_bool(Control::InputMsProc, target),
+                fx_send_db: self.ctl_scaled(Control::InputFxSend, target),
+                gain_db: if flags.has(InputFlags::GAIN) {
+                    self.ctl_raw(Control::InputGain, target).map(gain_db)
+                } else {
+                    None
+                },
+                phantom_48v: if flags.has(InputFlags::P48V) {
+                    Some(self.ctl_bool(Control::Input48v, target))
+                } else {
+                    None
+                },
+                reflevel,
+                reflevel_name: reflevel.and_then(|v| info.reflevel_names.get(v as usize).copied()),
+                autoset: if flags.has(InputFlags::AUTOSET) {
+                    Some(self.ctl_bool(Control::InputAutoset, target))
+                } else {
+                    None
+                },
+                hi_z: if flags.has(InputFlags::HIZ) {
+                    Some(self.ctl_bool(Control::InputHiz, target))
+                } else {
+                    None
+                },
+                fx: self.read_fx(target),
+            };
+        }
+        for o in 0..OUTPUTS {
+            let info = output_info(o).unwrap();
+            let flags = OutputFlags(info.flags);
+            let target = Target::Output(o as u8);
+            let reflevel = if flags.has(OutputFlags::REFLEVEL) {
+                self.ctl_raw(Control::OutputReflevel, target)
+            } else {
+                None
+            };
+            self.outputs[o] = OutputStrip {
+                index: o as u8,
+                name: self.output_names[o].clone(),
+                volume_db: self.ctl_scaled(Control::OutputVolume, target),
+                pan: self.ctl_i16(Control::OutputPan, target),
+                mute: self.ctl_bool(Control::OutputMute, target),
+                stereo: self.mix.output_stereo[o],
+                phase: self.ctl_bool(Control::OutputPhase, target),
+                record: self.ctl_bool(Control::OutputRecord, target),
+                playchan: self.ctl_i16(Control::OutputPlaychan, target),
+                fx_return_db: self.ctl_scaled(Control::OutputFxReturn, target),
+                reflevel,
+                reflevel_name: reflevel.and_then(|v| {
+                    if v >= 0 {
+                        info.reflevel_names.get(v as usize).copied()
+                    } else {
+                        None
+                    }
+                }),
+                crossfeed: self.ctl_i16(Control::OutputCrossfeed, target),
+                volume_cal_db: self.ctl_scaled(Control::OutputVolumeCal, target),
+                fx: self.read_fx(target),
+            };
+            self.playbacks[o] = PlaybackStrip {
+                index: o as u8,
+                mute: self.sources.mute[INPUTS + o],
+                stereo: self.sources.stereo[INPUTS + o],
+                width: self.sources.width[INPUTS + o],
+            };
+            for s in 0..SOURCES {
+                let source = if s < INPUTS {
+                    MixSource::Input(s as u8)
+                } else {
+                    MixSource::Playback((s - INPUTS) as u8)
+                };
+                self.mix_sends[o][s] = self.mix_send(o as u8, source);
+            }
+        }
+        let clock_source = self.ctl_i16(Control::ClockSource, Target::Global);
+        let main_out = self.ctl_i16(Control::CtlroomMainOut, Target::Global);
+        self.globals = Globals {
+            reverb: self.ctl_bool(Control::Reverb, Target::Global),
+            reverb_type: self.ctl_i16(Control::ReverbType, Target::Global),
+            echo: self.ctl_bool(Control::Echo, Target::Global),
+            echo_type: self.ctl_i16(Control::EchoType, Target::Global),
+            clock_source,
+            clock_source_name: enum_name(CLOCK_SOURCES, clock_source),
+            sample_rate: self.sample_rate,
+            control_room_main_out: main_out,
+            control_room_main_out_name: ctlroom_mainout_name(main_out),
+            control_room_dim: self.ctl_bool(Control::CtlroomDim, Target::Global),
+        };
     }
 
     fn apply_name_reg(&mut self, reg: u16, val: i16) {
@@ -547,9 +930,29 @@ mod tests {
                 ..
             }
         )));
+        assert_eq!(s.inputs[0].gain_db, Some(12.0));
         let sreg = ctl_to_reg(Control::InputStereo, Target::Input(0)).unwrap();
         s.apply_register(sreg, 1);
         assert!(s.sources.stereo[0] && s.sources.stereo[1]);
+        assert!(s.inputs[0].stereo && s.inputs[1].stereo);
+    }
+
+    #[test]
+    fn restore_hint_overlays_local_only_fields() {
+        let mut s = UcxiiState::new();
+        let mut names: [String; INPUTS] = Default::default();
+        names[0] = "Vocal".into();
+        let mut stereo = [true; OUTPUTS];
+        stereo[0] = false;
+        stereo[1] = false;
+        s.apply_restore(&RestoreHint {
+            playback_stereo: Some(stereo),
+            input_names: Some(names),
+            ..RestoreHint::default()
+        });
+        assert!(!s.playbacks[0].stereo);
+        assert_eq!(s.inputs[0].name, "Vocal");
+        assert_eq!(s.input_names[0], "Vocal");
     }
 
     #[test]

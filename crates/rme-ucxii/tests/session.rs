@@ -45,6 +45,51 @@ fn refresh_dump_fills_snapshot() {
         snap.raw(ctl_to_reg(Control::InputGain, Target::Input(0)).unwrap()),
         Some(120)
     );
+    assert!(snap.inputs[0].mute);
+    assert_eq!(snap.inputs[0].gain_db, Some(12.0));
+    session.close().unwrap();
+}
+
+#[test]
+fn restore_hints_reapplied_after_refresh() {
+    let fake = FakeHandle::new();
+    fake.set_register(
+        ctl_to_reg(Control::InputGain, Target::Input(0)).unwrap(),
+        50,
+    );
+    let mut input_names: [String; 20] = Default::default();
+    input_names[0] = "HintMic".into();
+    let mut playback_stereo = [true; 20];
+    playback_stereo[0] = false;
+    playback_stereo[1] = false;
+    let mut opts = fast_opts();
+    opts.restore = rme_ucxii::RestoreHint {
+        playback_stereo: Some(playback_stereo),
+        input_names: Some(input_names),
+        ..Default::default()
+    };
+    let session = open_fake(fake.clone(), opts).expect("open fake");
+    let snap = session.snapshot();
+    assert_eq!(snap.inputs[0].name, "HintMic");
+    assert!(!snap.playbacks[0].stereo);
+    assert_eq!(snap.inputs[0].gain_db, Some(5.0));
+
+    fake.inject_register(
+        ctl_to_reg(Control::InputGain, Target::Input(0)).unwrap(),
+        80,
+    );
+    assert!(wait_until(
+        || session.snapshot().inputs[0].gain_db == Some(8.0),
+        500
+    ));
+    session.refresh().unwrap();
+    assert!(wait_until(
+        || {
+            let s = session.snapshot();
+            s.inputs[0].name == "HintMic" && !s.playbacks[0].stereo
+        },
+        500
+    ));
     session.close().unwrap();
 }
 

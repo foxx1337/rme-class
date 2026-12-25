@@ -14,21 +14,14 @@ use crate::map::{
 };
 use crate::mix::{db_to_linear, pack_mix_level, set_level, Level, MixSend};
 use crate::state::{
-    pack_name, ConnectionState, DurecCommand, Event, MeterDemand, MixSource, UcxiiState,
+    pack_name, ConnectionState, DurecCommand, Event, MeterDemand, MixSource, RestoreHint,
+    UcxiiState,
 };
 use crate::sysex::{
     decode_register_word, decode_rme_packet, encode_meter_request, encode_register_packet,
     encode_u32_payload, SysExAssembler,
 };
 use crate::transport::{DeviceId, FakeDevice, FakeHandle, MidiTransport};
-
-/// Optional restore after refresh for fields the dump does not recover.
-#[derive(Clone, Debug, Default)]
-pub struct RestoreHint {
-    pub playback_stereo: Option<[bool; OUTPUTS]>,
-    pub input_names: Option<[String; INPUTS]>,
-    pub output_names: Option<[String; OUTPUTS]>,
-}
 
 /// Timing knobs. Tests can shorten intervals.
 #[derive(Clone, Debug)]
@@ -100,6 +93,8 @@ enum Cmd {
 struct Shared {
     state: Mutex<UcxiiState>,
     subscribers: Mutex<Vec<Sender<Event>>>,
+    restore: RestoreHint,
+    restore_after_refresh: Mutex<bool>,
 }
 
 /// Live UCX II session. Hardware writes happen on set/mix/refresh/durec/loopback.
@@ -139,25 +134,18 @@ impl Session {
         opts: SessionOptions,
         fake: Option<FakeHandle>,
     ) -> Result<Session> {
+        let restore = opts.restore.clone();
         let shared = Arc::new(Shared {
             state: Mutex::new(UcxiiState::new()),
             subscribers: Mutex::new(Vec::new()),
+            restore: restore.clone(),
+            restore_after_refresh: Mutex::new(false),
         });
         {
             let mut st = shared.state.lock().unwrap();
             st.connected = true;
             st.connection = ConnectionState::Connected;
-            if let Some(stereo) = opts.restore.playback_stereo {
-                for i in 0..OUTPUTS {
-                    st.sources.stereo[INPUTS + i] = stereo[i];
-                }
-            }
-            if let Some(names) = &opts.restore.input_names {
-                st.input_names = names.clone();
-            }
-            if let Some(names) = &opts.restore.output_names {
-                st.output_names = names.clone();
-            }
+            st.apply_restore(&restore);
         }
         let (tx, rx) = mpsc::channel();
         let shared_t = shared.clone();
@@ -265,6 +253,11 @@ impl Session {
             })
             .map_err(|_| Error::Disconnected)?;
         rx.recv().map_err(|_| Error::Disconnected)?
+    }
+
+    /// Current restore hint. Local-only fields are reapplied after every refresh.
+    pub fn restore_hint(&self) -> RestoreHint {
+        self.shared.restore.clone()
     }
 
     /// Write a 12-byte channel name. Hardware write.
@@ -512,6 +505,7 @@ fn handle_disconnect(
         if let Ok(t) = reopened {
             *transport = t;
             *assembler = SysExAssembler::new();
+            *shared.restore_after_refresh.lock().unwrap() = true;
             let _ = write_reg(&mut **transport, REFRESH_REG, REFRESH_VALUE);
             let mut st = shared.state.lock().unwrap();
             st.connected = true;
@@ -564,6 +558,7 @@ fn handle_cmd(
                 st.dsp_vers = -1;
                 st.dsp_load = -1;
             }
+            *shared.restore_after_refresh.lock().unwrap() = true;
             write_reg(transport, REFRESH_REG, REFRESH_VALUE)?;
         }
         Cmd::Set {
@@ -910,6 +905,12 @@ fn handle_frame(shared: &Shared, frame: &[u8]) {
                         Ok((reg, val)) => events.extend(st.apply_register(reg, val)),
                         Err(_) => {}
                     }
+                }
+                st.apply_restore(&shared.restore);
+                let mut pending = shared.restore_after_refresh.lock().unwrap();
+                if *pending {
+                    events.push(Event::Refreshed);
+                    *pending = false;
                 }
             }
             for e in events {

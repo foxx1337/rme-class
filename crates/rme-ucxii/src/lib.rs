@@ -23,12 +23,10 @@ pub use map::{
     REFRESH_REG, REFRESH_VALUE, SOURCES,
 };
 pub use mix::{calc_level, db_to_linear, linear_to_db, pack_mix_level, MixSend};
-pub use session::{
-    open, open_fake, open_with, open_with_options, RestoreHint, Session, SessionOptions,
-};
+pub use session::{open, open_fake, open_with, open_with_options, Session, SessionOptions};
 pub use state::{
-    ChannelMeters, ConnectionState, DurecCommand, DurecFile, DurecState, Event, MeterDemand,
-    MixSource, UcxiiState,
+    ChannelFx, ChannelMeters, ConnectionState, DurecCommand, DurecFile, DurecState, Event, Globals,
+    InputStrip, MeterDemand, MixSource, OutputStrip, PlaybackStrip, RestoreHint, UcxiiState,
 };
 pub use sysex::{
     decode_register_word, encode_register_packet, encode_register_word, pack_7bit, unpack_7bit,
