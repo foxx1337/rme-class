@@ -264,8 +264,9 @@ not repeat the category name. The plot is short so the band and Low Cut
 controls fit. Band gain reuses `VolumeFader` on −20…+20 dB. Band 1 types
 are Peak, Low Shelf,
 High Pass, and Low Pass. Band 2 is Peak. Band 3 types are Peak, High
-Shelf, Low Pass, and High Pass. Frequency is 20…20000 Hz. Q is 0.4…9.9.
-Dynamics is still a stub. Playback has no EQ or D buttons.
+Shelf, Low Pass, and High Pass. Frequency is 20…20000 Hz and Q is
+0.4…9.9, both edited in plain input boxes. Dynamics is still a stub.
+Playback has no EQ or D buttons.
 
 The Settings panel holds local fake state. It does not talk to the card.
 Every strip uses one fixed size: 116 px wide and 360 px tall. Stereo and
@@ -300,5 +301,6 @@ input gain`.
 | Output Phones | Reflevel Low/High, FX Return, Phase L/R, Crossfeed, Volume cal |
 | Output digital | FX Return, Phase L/R |
 
-Low Cut lives in the EQ panel on Input and Output. It has enable, slope
-6/12/18/24 dB/o, and frequency 20…500 Hz. Playback has no EQ or Low Cut.
+Low Cut lives in the EQ panel on Input and Output. It has enable, a slope
+dropdown with 6/12/18/24 dB/o, and a frequency input box for 20…500 Hz.
+Playback has no EQ or Low Cut.

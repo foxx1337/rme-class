@@ -1,9 +1,11 @@
 //! EQ pop-out for one UCX II strip. Fake local state only.
 
-use gpui_kit::base::Selectable;
 use gpui_kit::component::button::Button;
+use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::select::{SearchableVec, Select, SelectEvent, SelectState};
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::ActiveTheme;
+use gpui_kit::component::IndexPath;
 use gpui_kit::component::Sizable as _;
 use gpui_kit::*;
 
@@ -105,9 +107,13 @@ pub struct EqPanel {
     bands: [EqBand; 3],
     band_type: [usize; 3],
     gains: [Entity<VolumeFader>; 3],
+    freqs: [Entity<InputState>; 3],
+    qs: [Entity<InputState>; 3],
     lowcut: bool,
     lowcut_slope: usize,
     lowcut_freq: i16,
+    lowcut_freq_input: Entity<InputState>,
+    slope: Entity<SelectState<SearchableVec<&'static str>>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -159,7 +165,7 @@ impl EqPanel {
                     .marks(&[0.0])
             }),
         ];
-        let subscriptions = gains
+        let mut subscriptions: Vec<Subscription> = gains
             .iter()
             .enumerate()
             .map(|(index, gain)| {
@@ -171,6 +177,60 @@ impl EqPanel {
             })
             .collect();
 
+        let freqs = [
+            cx.new(|cx| InputState::new(window, cx).default_value("100")),
+            cx.new(|cx| InputState::new(window, cx).default_value("1000")),
+            cx.new(|cx| InputState::new(window, cx).default_value("8000")),
+        ];
+        let qs = [
+            cx.new(|cx| InputState::new(window, cx).default_value("0.7")),
+            cx.new(|cx| InputState::new(window, cx).default_value("0.7")),
+            cx.new(|cx| InputState::new(window, cx).default_value("0.7")),
+        ];
+        for band in 0..3 {
+            subscriptions.push(cx.subscribe_in(
+                &freqs[band],
+                window,
+                move |this, _, event: &InputEvent, window, cx| {
+                    this.on_freq_input(band, event, window, cx);
+                },
+            ));
+            subscriptions.push(cx.subscribe_in(
+                &qs[band],
+                window,
+                move |this, _, event: &InputEvent, window, cx| {
+                    this.on_q_input(band, event, window, cx);
+                },
+            ));
+        }
+
+        let lowcut_freq_input = cx.new(|cx| InputState::new(window, cx).default_value("80"));
+        subscriptions.push(cx.subscribe_in(
+            &lowcut_freq_input,
+            window,
+            |this, _, event: &InputEvent, window, cx| {
+                this.on_lowcut_freq_input(event, window, cx);
+            },
+        ));
+
+        let slope = cx.new(|cx| {
+            SelectState::new(
+                SearchableVec::new(LOWCUT_SLOPES.to_vec()),
+                Some(IndexPath::new(1)),
+                window,
+                cx,
+            )
+        });
+        subscriptions.push(cx.subscribe(&slope, |this, _, event, cx| {
+            let SelectEvent::Confirm(value) = event;
+            if let Some(name) = value {
+                if let Some(index) = LOWCUT_SLOPES.iter().position(|slope| slope == name) {
+                    this.lowcut_slope = index;
+                    cx.notify();
+                }
+            }
+        }));
+
         Self {
             id,
             category,
@@ -178,10 +238,83 @@ impl EqPanel {
             bands: defaults,
             band_type: [0, 0, 0],
             gains,
+            freqs,
+            qs,
             lowcut: false,
             lowcut_slope: 1,
             lowcut_freq: 80,
+            lowcut_freq_input,
+            slope,
             _subscriptions: subscriptions,
+        }
+    }
+
+    fn on_freq_input(
+        &mut self,
+        band: usize,
+        event: &InputEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match event {
+            InputEvent::Change | InputEvent::PressEnter { .. } | InputEvent::Blur => {
+                if let Ok(freq) = self.freqs[band].read(cx).value().parse::<f32>() {
+                    self.bands[band].freq = freq.clamp(20.0, 20000.0);
+                    cx.notify();
+                }
+                if !matches!(event, InputEvent::Change) {
+                    let text = format!("{:.0}", self.bands[band].freq);
+                    self.freqs[band].update(cx, |input, cx| input.set_value(text, window, cx));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn on_q_input(
+        &mut self,
+        band: usize,
+        event: &InputEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match event {
+            InputEvent::Change | InputEvent::PressEnter { .. } | InputEvent::Blur => {
+                if let Ok(q) = self.qs[band].read(cx).value().parse::<f32>() {
+                    self.bands[band].q = (q * 10.0).round() / 10.0;
+                    self.bands[band].q = self.bands[band].q.clamp(0.4, 9.9);
+                    cx.notify();
+                }
+                if !matches!(event, InputEvent::Change) {
+                    let text = format!("{:.1}", self.bands[band].q);
+                    self.qs[band].update(cx, |input, cx| input.set_value(text, window, cx));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn on_lowcut_freq_input(
+        &mut self,
+        event: &InputEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match event {
+            InputEvent::Change | InputEvent::PressEnter { .. } | InputEvent::Blur => {
+                let text = self.lowcut_freq_input.read(cx).value();
+                let digits = text.trim().trim_end_matches("Hz").trim();
+                if let Ok(freq) = digits.parse::<i16>() {
+                    self.lowcut_freq = freq.clamp(20, 500);
+                    cx.notify();
+                }
+                if !matches!(event, InputEvent::Change) {
+                    let text = self.lowcut_freq.to_string();
+                    self.lowcut_freq_input
+                        .update(cx, |input, cx| input.set_value(text, window, cx));
+                }
+            }
+            _ => {}
         }
     }
 
@@ -337,36 +470,8 @@ impl Render for EqPanel {
                 .text_color(theme.muted_foreground)
                 .child("Freq"),
         );
-        for band in 0..3 {
-            freqs = freqs.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_1()
-                    .child(
-                        Button::new(SharedString::from(format!("{id}-freq-down-{band}")))
-                            .small()
-                            .label("−")
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.bands[band].freq = (this.bands[band].freq - 10.0).max(20.0);
-                                cx.notify();
-                            })),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .child(format!("{:.0}", self.bands[band].freq)),
-                    )
-                    .child(
-                        Button::new(SharedString::from(format!("{id}-freq-up-{band}")))
-                            .small()
-                            .label("+")
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.bands[band].freq = (this.bands[band].freq + 10.0).min(20000.0);
-                                cx.notify();
-                            })),
-                    ),
-            );
+        for freq in &self.freqs {
+            freqs = freqs.child(div().w(px(56.)).child(Input::new(freq).small()));
         }
         body = body.child(freqs);
 
@@ -377,32 +482,8 @@ impl Render for EqPanel {
                 .text_color(theme.muted_foreground)
                 .child("Q"),
         );
-        for band in 0..3 {
-            qs = qs.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_1()
-                    .child(
-                        Button::new(SharedString::from(format!("{id}-q-down-{band}")))
-                            .small()
-                            .label("−")
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.bands[band].q = (this.bands[band].q - 0.1).max(0.4);
-                                cx.notify();
-                            })),
-                    )
-                    .child(div().text_xs().child(format!("{:.1}", self.bands[band].q)))
-                    .child(
-                        Button::new(SharedString::from(format!("{id}-q-up-{band}")))
-                            .small()
-                            .label("+")
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.bands[band].q = (this.bands[band].q + 0.1).min(9.9);
-                                cx.notify();
-                            })),
-                    ),
-            );
+        for q in &self.qs {
+            qs = qs.child(div().w(px(56.)).child(Input::new(q).small()));
         }
         body = body.child(qs);
 
@@ -418,45 +499,11 @@ impl Render for EqPanel {
                             cx.notify();
                         })),
                 )
+                .child(Select::new(&self.slope).small())
                 .child(
                     div()
-                        .flex()
-                        .gap_1()
-                        .children(LOWCUT_SLOPES.iter().enumerate().map(|(index, name)| {
-                            Button::new(SharedString::from(format!("{id}-slope-{index}")))
-                                .small()
-                                .label(*name)
-                                .selected(self.lowcut_slope == index)
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.lowcut_slope = index;
-                                    cx.notify();
-                                }))
-                        })),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_1()
-                        .child(
-                            Button::new(SharedString::from(format!("{id}-freq-down")))
-                                .small()
-                                .label("−")
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.lowcut_freq = (this.lowcut_freq - 10).max(20);
-                                    cx.notify();
-                                })),
-                        )
-                        .child(div().text_xs().child(format!("{} Hz", self.lowcut_freq)))
-                        .child(
-                            Button::new(SharedString::from(format!("{id}-freq-up")))
-                                .small()
-                                .label("+")
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.lowcut_freq = (this.lowcut_freq + 10).min(500);
-                                    cx.notify();
-                                })),
-                        ),
+                        .w(px(72.))
+                        .child(Input::new(&self.lowcut_freq_input).small()),
                 );
         }
 
