@@ -97,16 +97,19 @@ impl VolumePair {
             VolumeFader::new(format!("{id}-linked"), "", volume.left_db(), window, cx)
                 .scale(scale)
                 .height(FADER_HEIGHT)
+                .box_below()
         });
         let left = cx.new(|cx| {
             VolumeFader::new(format!("{id}-left"), "", volume.left_db(), window, cx)
                 .scale(scale)
                 .height(FADER_HEIGHT)
+                .box_below()
         });
         let right = cx.new(|cx| {
             VolumeFader::new(format!("{id}-right"), "", volume.right_db(), window, cx)
                 .scale(scale)
                 .height(FADER_HEIGHT)
+                .box_below()
         });
         let balance = cx.new(|cx| BalanceControl::new(format!("{id}-balance"), 0, cx));
 

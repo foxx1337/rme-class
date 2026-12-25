@@ -51,6 +51,7 @@ pub struct VolumeFader {
     scale: VolumeScale,
     value_db: f32,
     height: Pixels,
+    box_below: bool,
     dragging: bool,
     track_bounds: Option<Bounds<Pixels>>,
     focus_handle: FocusHandle,
@@ -79,6 +80,7 @@ impl VolumeFader {
             scale,
             value_db,
             height: px(DEFAULT_HEIGHT),
+            box_below: false,
             dragging: false,
             track_bounds: None,
             focus_handle: cx.focus_handle().tab_stop(true),
@@ -95,6 +97,12 @@ impl VolumeFader {
 
     pub fn height(mut self, height: Pixels) -> Self {
         self.height = height;
+        self
+    }
+
+    /// Place the numeric box under the slider instead of beside it.
+    pub fn box_below(mut self) -> Self {
+        self.box_below = true;
         self
     }
 
@@ -384,6 +392,117 @@ impl Render for VolumeFader {
             .map(|db| px((f32::from(track_h) - 1.0) * self.scale.fraction(*db)))
             .collect();
 
+        let track = div().id(SharedString::from(format!("{}-track", self.id)));
+        let track = track
+            .track_focus(&self.focus_handle)
+            .relative()
+            .w(px(TRACK_HIT_WIDTH))
+            .h(track_h)
+            .cursor_pointer()
+            .on_key_down(cx.listener(Self::on_key_down))
+            .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
+            .on_mouse_move(cx.listener(Self::on_mouse_move))
+            .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up))
+            .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))
+            .on_drag(
+                FaderDrag {
+                    id: self.id.clone(),
+                },
+                |drag, _, _, cx| {
+                    cx.stop_propagation();
+                    cx.new(|_| drag.clone())
+                },
+            )
+            .on_drag_move(cx.listener(Self::on_drag_move))
+            .on_prepaint(move |bounds, _, cx| {
+                entity.update(cx, |this, _| {
+                    this.track_bounds = Some(bounds);
+                });
+            })
+            .child(
+                div()
+                    .absolute()
+                    .left(px((TRACK_HIT_WIDTH - TRACK_WIDTH) / 2.0))
+                    .top_0()
+                    .w(px(TRACK_WIDTH))
+                    .h_full()
+                    .rounded_full()
+                    .bg(theme.muted),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .left(px((TRACK_HIT_WIDTH - TRACK_WIDTH) / 2.0))
+                    .bottom_0()
+                    .w(px(TRACK_WIDTH))
+                    .h(fill_h)
+                    .rounded_full()
+                    .bg(theme.blue),
+            )
+            .children(mark_bottoms.into_iter().map(|bottom| {
+                div()
+                    .absolute()
+                    .left(px(1.0))
+                    .bottom(bottom)
+                    .w(px(TRACK_HIT_WIDTH - 2.0))
+                    .h(px(1.0))
+                    .bg(theme.ring)
+            }))
+            .when(focused, |this| {
+                this.child(
+                    div()
+                        .absolute()
+                        .left(px((TRACK_HIT_WIDTH - FOCUS_RING_WIDTH) / 2.0))
+                        .top_0()
+                        .w(px(FOCUS_RING_WIDTH))
+                        .h_full()
+                        .rounded_md()
+                        .border_1()
+                        .border_color(focus_ring),
+                )
+            })
+            .child(
+                div()
+                    .absolute()
+                    .left(px((TRACK_HIT_WIDTH - THUMB_WIDTH) / 2.0))
+                    .bottom(thumb_bottom)
+                    .w(px(THUMB_WIDTH))
+                    .h(px(THUMB_HEIGHT))
+                    .rounded_sm()
+                    .bg(theme.background)
+                    .border_1()
+                    .border_color(if focused {
+                        theme.ring
+                    } else {
+                        theme.foreground
+                    }),
+            );
+        let input = div()
+            .w(px(INPUT_WIDTH))
+            .child(Input::new(&self.input).small());
+        let controls = if self.box_below {
+            div()
+                .id(SharedString::from(format!("{}-wheel", self.id)))
+                .flex()
+                .flex_col()
+                .items_center()
+                .gap_1()
+                .on_scroll(cx.listener(Self::on_scroll))
+                .child(track)
+                .child(input)
+                .into_any_element()
+        } else {
+            div()
+                .id(SharedString::from(format!("{}-wheel", self.id)))
+                .flex()
+                .items_start()
+                .gap_1()
+                .on_scroll(cx.listener(Self::on_scroll))
+                .child(track)
+                .child(input)
+                .into_any_element()
+        };
+
         div()
             .id(self.id.clone())
             .flex()
@@ -398,105 +517,6 @@ impl Render for VolumeFader {
                         .child(self.label.clone()),
                 )
             })
-            .child(
-                div()
-                    .id(SharedString::from(format!("{}-wheel", self.id)))
-                    .flex()
-                    .items_start()
-                    .gap_1()
-                    .on_scroll(cx.listener(Self::on_scroll))
-                    .child(
-                        div()
-                            .id(SharedString::from(format!("{}-track", self.id)))
-                            .track_focus(&self.focus_handle)
-                            .relative()
-                            .w(px(TRACK_HIT_WIDTH))
-                            .h(track_h)
-                            .cursor_pointer()
-                            .on_key_down(cx.listener(Self::on_key_down))
-                            .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
-                            .on_mouse_move(cx.listener(Self::on_mouse_move))
-                            .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up))
-                            .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))
-                            .on_drag(
-                                FaderDrag {
-                                    id: self.id.clone(),
-                                },
-                                |drag, _, _, cx| {
-                                    cx.stop_propagation();
-                                    cx.new(|_| drag.clone())
-                                },
-                            )
-                            .on_drag_move(cx.listener(Self::on_drag_move))
-                            .on_prepaint(move |bounds, _, cx| {
-                                entity.update(cx, |this, _| {
-                                    this.track_bounds = Some(bounds);
-                                });
-                            })
-                            .child(
-                                div()
-                                    .absolute()
-                                    .left(px((TRACK_HIT_WIDTH - TRACK_WIDTH) / 2.0))
-                                    .top_0()
-                                    .w(px(TRACK_WIDTH))
-                                    .h_full()
-                                    .rounded_full()
-                                    .bg(theme.muted),
-                            )
-                            .child(
-                                div()
-                                    .absolute()
-                                    .left(px((TRACK_HIT_WIDTH - TRACK_WIDTH) / 2.0))
-                                    .bottom_0()
-                                    .w(px(TRACK_WIDTH))
-                                    .h(fill_h)
-                                    .rounded_full()
-                                    .bg(theme.blue),
-                            )
-                            .children(mark_bottoms.into_iter().map(|bottom| {
-                                div()
-                                    .absolute()
-                                    .left(px(1.0))
-                                    .bottom(bottom)
-                                    .w(px(TRACK_HIT_WIDTH - 2.0))
-                                    .h(px(1.0))
-                                    .bg(theme.ring)
-                            }))
-                            .when(focused, |this| {
-                                this.child(
-                                    div()
-                                        .absolute()
-                                        .left(px((TRACK_HIT_WIDTH - FOCUS_RING_WIDTH) / 2.0))
-                                        .top_0()
-                                        .w(px(FOCUS_RING_WIDTH))
-                                        .h_full()
-                                        .rounded_md()
-                                        .border_1()
-                                        .border_color(focus_ring),
-                                )
-                            })
-                            .child(
-                                div()
-                                    .absolute()
-                                    .left(px((TRACK_HIT_WIDTH - THUMB_WIDTH) / 2.0))
-                                    .bottom(thumb_bottom)
-                                    .w(px(THUMB_WIDTH))
-                                    .h(px(THUMB_HEIGHT))
-                                    .rounded_sm()
-                                    .bg(theme.background)
-                                    .border_1()
-                                    .border_color(if focused {
-                                        theme.ring
-                                    } else {
-                                        theme.foreground
-                                    }),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .w(px(INPUT_WIDTH))
-                            .child(Input::new(&self.input).small()),
-                    ),
-            )
+            .child(controls)
     }
 }

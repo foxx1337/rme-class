@@ -17,7 +17,7 @@ use crate::settings::SettingsPanel;
 use crate::stereo::StereoVolume;
 
 /// Shared strip height after Settings, EQ, and D moved beside the fader.
-const STRIP_HEIGHT: Pixels = px(400.);
+const STRIP_HEIGHT: Pixels = px(416.);
 const BALANCE_SLOT: Pixels = px(BALANCE_HEIGHT);
 
 /// UCX II strip category. Flags follow `rme-ucxii` channel tables.
@@ -316,8 +316,8 @@ impl ChannelStrip {
         let popout_buttons = div()
             .flex()
             .flex_col()
+            .justify_end()
             .gap_1()
-            .h(FADER_HEIGHT)
             .child(
                 Button::new(SharedString::from(format!("{card_id}-settings")))
                     .small()
@@ -354,6 +354,13 @@ impl ChannelStrip {
                 )
             });
 
+        let routing = category.has_submix().then(|| {
+            div()
+                .text_xs()
+                .text_color(theme.muted_foreground)
+                .child("Analog 1/2")
+        });
+
         let faders = match side {
             StripSide::Stereo => div()
                 .flex()
@@ -375,14 +382,13 @@ impl ChannelStrip {
                 .child(
                     div()
                         .flex()
-                        .items_end()
+                        .items_start()
                         .gap_1()
                         .child(
                             MeterPair::new(format!("{card_id}-meters"), peak_l, peak_r)
                                 .height(FADER_HEIGHT),
                         )
-                        .child(linked_fader)
-                        .child(popout_buttons),
+                        .child(linked_fader),
                 )
                 .into_any_element(),
             StripSide::Left => div()
@@ -405,14 +411,13 @@ impl ChannelStrip {
                 .child(
                     div()
                         .flex()
-                        .items_end()
+                        .items_start()
                         .gap_1()
                         .child(
                             LevelMeter::new(format!("{card_id}-meter"), peak_l)
                                 .height(FADER_HEIGHT),
                         )
-                        .child(left_fader)
-                        .child(popout_buttons),
+                        .child(left_fader),
                 )
                 .into_any_element(),
             StripSide::Right => div()
@@ -435,14 +440,13 @@ impl ChannelStrip {
                 .child(
                     div()
                         .flex()
-                        .items_end()
+                        .items_start()
                         .gap_1()
                         .child(
                             LevelMeter::new(format!("{card_id}-meter"), peak_r)
                                 .height(FADER_HEIGHT),
                         )
-                        .child(right_fader)
-                        .child(popout_buttons),
+                        .child(right_fader),
                 )
                 .into_any_element(),
         };
@@ -512,15 +516,22 @@ impl ChannelStrip {
                             })),
                     ),
             )
-            .child(faders)
-            .when(category.has_submix(), |this| {
-                this.child(
-                    div()
-                        .text_xs()
-                        .text_color(theme.muted_foreground)
-                        .child("Analog 1/2"),
-                )
-            });
+            .child(
+                div()
+                    .flex()
+                    .flex_1()
+                    .items_stretch()
+                    .gap_1()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .child(faders)
+                            .when_some(routing, |this, routing| this.child(routing)),
+                    )
+                    .child(popout_buttons),
+            );
 
         let panel = popout.map(|kind| {
             let mut body = div()
