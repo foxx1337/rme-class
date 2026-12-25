@@ -237,11 +237,11 @@ A joined stereo pair is one strip:
 - Stereo toggle, balance, meters, and the linked fader. Stereo and the
   fader extend to the right edge of the strip.
 - The volume numeric box just below the slider
-- Settings, EQ, and D stacked vertically on the right. The bottom of D
-  aligns with the bottom of the volume box. Settings uses `⚙` with
-  tooltip `Settings`. EQ and D keep tooltips `Equalizer` and `Dynamics`.
-  Playback has Settings only, and that button bottom aligns with the
-  volume box.
+- Settings, EQ, and D stacked vertically just to the right of the slider.
+  The bottom of D aligns with the bottom of the volume box. Settings uses
+  `⚙` with tooltip `Settings`. EQ and D keep tooltips `Equalizer` and
+  `Dynamics`. Playback has Settings only, and that button bottom aligns
+  with the volume box.
 
 Submix destination is one global application setting, with a single
 control. Strips do not show a per-strip output label. Input and playback
@@ -264,8 +264,9 @@ The Settings panel holds local fake state. It does not talk to the card.
 Every strip uses one fixed size: 132 px wide and 360 px tall. Stereo and
 mono cards share that width, including when Stereo is switched. Stereo
 and the fader extend to the right edge of the strip. Settings, EQ, and D
-stack on the right, and the bottom of D aligns with the bottom of the
-volume box. The strip ends at that volume-box row. The main fader and
+stack just to the right of the slider, and the bottom of D aligns with
+the bottom of the volume box. The strip ends at that volume-box row. The
+main fader and
 meter travel is 160 px. The strip volume box sits below the slider. The
 Settings pop-out uses the same height, with 110 px faders so Gain, FX
 Send / Return, and Volume cal fit. Stereo and balance stay on the strip

@@ -12,7 +12,7 @@ use gpui_kit::*;
 use crate::balance::BALANCE_HEIGHT;
 use crate::db::VolumeScale;
 use crate::eq::EqPanel;
-use crate::fader::INPUT_WIDTH;
+use crate::fader::{INPUT_WIDTH, TRACK_HIT_WIDTH};
 use crate::meter::{LevelMeter, MeterPair};
 use crate::pair::{stereo_pair_name, VolumePair, FADER_HEIGHT};
 use crate::settings::SettingsPanel;
@@ -23,6 +23,7 @@ const STRIP_HEIGHT: Pixels = px(360.);
 const STRIP_WIDTH: Pixels = px(132.);
 const BALANCE_SLOT: Pixels = px(BALANCE_HEIGHT);
 const METER_PAIR_WIDTH: Pixels = px(19.);
+const POPOUT_BUTTON_LEFT: Pixels = px(19. + 4. + TRACK_HIT_WIDTH + 4.);
 
 /// UCX II strip category. Flags follow `rme-ucxii` channel tables.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -554,7 +555,13 @@ impl ChannelStrip {
                             })
                             .child(Input::new(&volume_input).small()),
                     )
-                    .child(div().absolute().right_0().bottom_0().child(popout_buttons)),
+                    .child(
+                        div()
+                            .absolute()
+                            .left(POPOUT_BUTTON_LEFT)
+                            .bottom_0()
+                            .child(popout_buttons),
+                    ),
             );
 
         let panel = popout.map(|kind| {

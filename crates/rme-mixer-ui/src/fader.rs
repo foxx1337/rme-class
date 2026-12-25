@@ -12,7 +12,7 @@ use crate::db::VolumeScale;
 const TRACK_WIDTH: f32 = 6.0;
 const THUMB_WIDTH: f32 = 20.0;
 const THUMB_HEIGHT: f32 = 12.0;
-const TRACK_HIT_WIDTH: f32 = 28.0;
+pub(crate) const TRACK_HIT_WIDTH: f32 = 28.0;
 pub(crate) const INPUT_WIDTH: f32 = 44.0;
 const DEFAULT_HEIGHT: f32 = 160.0;
 
