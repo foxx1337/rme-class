@@ -13,7 +13,7 @@ use crate::meter::{LevelMeter, MeterPair};
 use crate::stereo::{ChannelSide, StereoVolume};
 
 /// Main strip fader travel, sized so the fixed strip matches Settings.
-pub(crate) const FADER_HEIGHT: Pixels = px(196.);
+pub(crate) const FADER_HEIGHT: Pixels = px(160.);
 
 /// Events from a [`VolumePair`].
 #[derive(Clone, Copy, Debug)]

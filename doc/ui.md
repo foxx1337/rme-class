@@ -32,7 +32,7 @@ and `-inf` at the floor. Pointer motion continues if the drag leaves the
 track, and positions past either end clamp to that end.
 
 `VolumeFader` in `fader.rs` is the single vertical control: track, thumb, and
-a numeric box. Default travel is 196 px. The numeric box is 44 px wide.
+a numeric box. Default travel is 160 px. The numeric box is 44 px wide.
 On the strip, the box sits just below the slider. Settings faders keep the
 box to the right of the track.
 
@@ -168,7 +168,9 @@ Mono strips are independent. They have no balance control.
 
 `BalanceControl` is stereo-only. Range is −100…100, default 0, step 1. The
 readout is `Lnn`, `C`, or `Rnn`. A center mark sits at 0. The label and
-readout use a 12 px line, and the slider hit area is 12 px tall.
+readout use a 12 px line, and the slider hit area is 12 px tall. The
+balance track is 96 px wide so a stereo strip stays as narrow as a mono
+strip.
 
 Balance does not move the stereo fader. It is applied when the pair is split,
 and restored when the pair is joined.
@@ -194,7 +196,7 @@ ADAT 1/2.
 ## Meters
 
 `LevelMeter` is a vertical peak bar on the same −65…+6 dB span as the fader.
-`-inf` draws empty. Height matches the fader travel (196 px).
+`-inf` draws empty. Height matches the fader travel (160 px).
 
 Color zones use theme tokens:
 
@@ -257,12 +259,13 @@ holds Low Cut enable, slope, and frequency, plus stub EQ enable, plot, and
 band labels. Dynamics is still a stub. Playback has no EQ or D buttons.
 
 The Settings panel holds local fake state. It does not talk to the card.
-Every strip uses one fixed height of 416 px. Settings, EQ, and D sit
-beside the fader and align to the bottom of the strip. The main fader and
-meter travel is 196 px. The strip volume box sits below the slider. The
-Settings pop-out uses the same height, with 146 px faders so Gain, FX
-Send / Return, and Volume cal fit. Stereo and balance stay on the strip
-and are not repeated in Settings.
+Every strip uses one fixed size: 132 px wide and 380 px tall. Stereo and
+mono cards share that width. Settings, EQ, and D sit beside the fader and
+align to the bottom of the strip. The main fader and meter travel is
+160 px. The strip volume box sits below the slider. The Settings pop-out
+uses the same height, with 110 px faders so Gain, FX Send / Return, and
+Volume cal fit. Stereo and balance stay on the strip and are not repeated
+in Settings.
 dB fields reuse `VolumeFader`:
 
 - Input gain: Mic/Line 0…75 dB, Inst/Line and Analog 0…24 dB

@@ -16,8 +16,9 @@ use crate::pair::{stereo_pair_name, VolumePair, FADER_HEIGHT};
 use crate::settings::SettingsPanel;
 use crate::stereo::StereoVolume;
 
-/// Shared strip height after Settings, EQ, and D moved beside the fader.
-const STRIP_HEIGHT: Pixels = px(416.);
+/// Shared strip size. Stereo and mono cards use the same width.
+const STRIP_HEIGHT: Pixels = px(380.);
+const STRIP_WIDTH: Pixels = px(132.);
 const BALANCE_SLOT: Pixels = px(BALANCE_HEIGHT);
 
 /// UCX II strip category. Flags follow `rme-ucxii` channel tables.
@@ -451,6 +452,7 @@ impl ChannelStrip {
             .flex_col()
             .gap_1()
             .p_2()
+            .w(STRIP_WIDTH)
             .h(STRIP_HEIGHT)
             .rounded_md()
             .border_1()

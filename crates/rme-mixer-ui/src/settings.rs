@@ -13,7 +13,7 @@ use crate::pair::VolumePair;
 use crate::strip::StripCategory;
 
 /// Settings fader travel, fitted to the shorter strip.
-const SETTINGS_FADER_HEIGHT: Pixels = px(146.);
+const SETTINGS_FADER_HEIGHT: Pixels = px(110.);
 
 fn gain_scale(max_db: f32) -> VolumeScale {
     VolumeScale {

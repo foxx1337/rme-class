@@ -5,7 +5,7 @@ use gpui_kit::component::ActiveTheme;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-const TRACK_WIDTH: f32 = 120.0;
+const TRACK_WIDTH: f32 = 96.0;
 const TRACK_HEIGHT: f32 = 4.0;
 const THUMB_SIZE: f32 = 8.0;
 const TRACK_HIT_HEIGHT: f32 = 12.0;
