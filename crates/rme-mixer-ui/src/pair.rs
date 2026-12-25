@@ -121,7 +121,14 @@ impl VolumePair {
     pub fn set_stereo(&mut self, stereo: bool, window: &mut Window, cx: &mut Context<Self>) {
         if stereo {
             if !self.volume.stereo {
+                let (_, balance) = crate::stereo::join_from_mono(
+                    self.volume.scale,
+                    self.volume.left_db(),
+                    self.volume.right_db(),
+                );
                 self.volume.link_from_louder();
+                self.balance
+                    .update(cx, |control, cx| control.set_value(balance, cx));
             }
         } else if self.volume.stereo {
             let balance = self.balance.read(cx).value();

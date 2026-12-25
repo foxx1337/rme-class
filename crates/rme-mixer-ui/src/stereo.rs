@@ -10,8 +10,9 @@ pub enum ChannelSide {
 
 /// One linked fader in stereo, two independent faders in mono.
 ///
-/// Linking copies left onto right. Unlinking applies stereo balance so the
-/// quieter side drops and the louder side stays at the stereo level.
+/// Linking restores the louder side and balance from the two mono levels.
+/// Unlinking applies stereo balance so the quieter side drops and the louder
+/// side stays at the stereo level.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct StereoVolume {
     pub scale: VolumeScale,
@@ -126,6 +127,33 @@ fn attenuate_db(scale: VolumeScale, db: f32, gain: f32) -> f32 {
     }
 }
 
+/// Inverse of [`apply_balance_split`]. Stereo level is the louder side.
+/// Balance is recovered from the linear gain ratio of the quieter side.
+pub fn join_from_mono(scale: VolumeScale, left_db: f32, right_db: f32) -> (f32, i16) {
+    let stereo_db = louder_db(left_db, right_db);
+    if scale.is_neg_inf(stereo_db) {
+        return (f32::NEG_INFINITY, 0);
+    }
+    let left = scale.thumb_db(left_db);
+    let right = scale.thumb_db(right_db);
+    let left_inf = scale.is_neg_inf(left_db);
+    let right_inf = scale.is_neg_inf(right_db);
+    let balance = if left_inf && !right_inf {
+        100
+    } else if right_inf && !left_inf {
+        -100
+    } else if (left - right).abs() < 1e-4 {
+        0
+    } else if left > right {
+        let gain_r = 10f32.powf((right - left) / 20.0);
+        -((100.0 * (1.0 - gain_r)).round() as i16)
+    } else {
+        let gain_l = 10f32.powf((left - right) / 20.0);
+        (100.0 * (1.0 - gain_l)).round() as i16
+    };
+    (scale.normalize(stereo_db), balance.clamp(-100, 100))
+}
+
 fn louder_db(left: f32, right: f32) -> f32 {
     let left_inf = left.is_infinite() && left.is_sign_negative();
     let right_inf = right.is_infinite() && right.is_sign_negative();
@@ -199,5 +227,26 @@ mod tests {
         let (l, r) = apply_balance_split(scale, 0.0, -50);
         assert!((l - 0.0).abs() < 1e-5);
         assert!((r + 6.0).abs() < 0.15);
+    }
+
+    #[test]
+    fn join_restores_level_and_balance() {
+        let scale = VolumeScale::mixer();
+        let (level, balance) = join_from_mono(scale, 0.0, 0.0);
+        assert!((level - 0.0).abs() < 1e-5);
+        assert_eq!(balance, 0);
+
+        let (l, r) = apply_balance_split(scale, 0.0, -50);
+        let (level, balance) = join_from_mono(scale, l, r);
+        assert!((level - 0.0).abs() < 1e-5);
+        assert_eq!(balance, -50);
+
+        let (level, balance) = join_from_mono(scale, 0.0, f32::NEG_INFINITY);
+        assert!((level - 0.0).abs() < 1e-5);
+        assert_eq!(balance, -100);
+
+        let (level, balance) = join_from_mono(scale, f32::NEG_INFINITY, -3.0);
+        assert!((level + 3.0).abs() < 1e-5);
+        assert_eq!(balance, 100);
     }
 }

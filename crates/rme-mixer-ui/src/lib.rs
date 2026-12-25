@@ -12,4 +12,4 @@ pub use db::{VolumeScale, MIX_MAX_DB, MIX_MIN_DB, MIX_NEG_INF_DB, MIX_STEP_DB};
 pub use fader::{VolumeFader, VolumeFaderEvent};
 pub use meter::{clamp_peak, LevelMeter, MeterPair};
 pub use pair::{mixer_pair, VolumePair, VolumePairEvent};
-pub use stereo::{apply_balance_split, ChannelSide, StereoVolume};
+pub use stereo::{apply_balance_split, join_from_mono, ChannelSide, StereoVolume};
