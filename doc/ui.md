@@ -33,8 +33,8 @@ track, and positions past either end clamp to that end.
 
 `VolumeFader` in `fader.rs` is the single vertical control: track, thumb, and
 a numeric box. Default travel is 160 px. The numeric box is 44 px wide.
-On the strip, the box sits just below the slider. Settings faders keep the
-box to the right of the track.
+On the strip, the box sits just below the slider and is 60 px wide.
+Settings faders keep the box to the right of the track.
 
 ## Numeric box
 
@@ -236,12 +236,13 @@ A joined stereo pair is one strip:
 - Mute (`M`) and solo (`S`), with tooltips `Mute` and `Solo`
 - Stereo toggle, balance, meters, and the linked fader. Stereo and the
   fader extend to the right edge of the strip.
-- The volume numeric box just below the slider
+- The volume numeric box just below the slider. The box is 60 px wide so
+  values such as `-50.0` fit.
 - Settings, EQ, and D stacked vertically just to the right of the slider.
-  The bottom of D aligns with the bottom of the volume box. Settings uses
-  `⚙` with tooltip `Settings`. EQ and D keep tooltips `Equalizer` and
-  `Dynamics`. Playback has Settings only, and that button bottom aligns
-  with the volume box.
+  The bottom of D aligns with the bottom of the vertical volume slider.
+  Settings uses `⚙` with tooltip `Settings`. EQ and D keep tooltips
+  `Equalizer` and `Dynamics`. Playback has Settings only, and that button
+  bottom aligns with the slider.
 
 Submix destination is one global application setting, with a single
 control. Strips do not show a per-strip output label. Input and playback
@@ -276,10 +277,10 @@ Every strip uses one fixed size: 116 px wide and 360 px tall. Stereo and
 mono cards share that width, including when Stereo is switched. Stereo
 and the fader extend to the right edge of the strip. Settings, EQ, and D
 stack just to the right of the slider, and the bottom of D aligns with
-the bottom of the volume box. The strip ends at that volume-box row. The
-main fader and
-meter travel is 160 px. The strip volume box sits below the slider. The
-Settings pop-out uses the same height, with 110 px faders so Gain, FX
+the bottom of the vertical volume slider. The strip ends at the volume-box
+row. The main fader and meter travel is 160 px. The strip volume box sits
+below the slider and is 60 px wide. The Settings pop-out uses the same
+height, with 110 px faders so Gain, FX
 Send / Return, and Volume cal fit. Stereo and balance stay on the strip
 and are not repeated in Settings.
 dB fields reuse `VolumeFader`:

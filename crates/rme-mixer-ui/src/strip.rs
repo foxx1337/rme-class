@@ -12,7 +12,7 @@ use gpui_kit::*;
 use crate::balance::BALANCE_HEIGHT;
 use crate::db::VolumeScale;
 use crate::eq::EqPanel;
-use crate::fader::{INPUT_WIDTH, TRACK_HIT_WIDTH};
+use crate::fader::TRACK_HIT_WIDTH;
 use crate::meter::{LevelMeter, MeterPair};
 use crate::pair::{stereo_pair_name, VolumePair, FADER_HEIGHT};
 use crate::settings::SettingsPanel;
@@ -24,6 +24,7 @@ const STRIP_WIDTH: Pixels = px(116.);
 const BALANCE_SLOT: Pixels = px(BALANCE_HEIGHT);
 const METER_PAIR_WIDTH: Pixels = px(19.);
 const POPOUT_BUTTON_LEFT: Pixels = px(19. + 4. + TRACK_HIT_WIDTH + 4.);
+const VOLUME_BOX_WIDTH: Pixels = px(60.);
 
 /// UCX II strip category. Flags follow `rme-ucxii` channel tables.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -535,16 +536,23 @@ impl ChannelStrip {
             )
             .child(
                 div()
-                    .relative()
                     .w_full()
                     .flex()
                     .flex_col()
                     .gap_1()
-                    .child(faders)
+                    .child(
+                        div().relative().w_full().child(faders).child(
+                            div()
+                                .absolute()
+                                .left(POPOUT_BUTTON_LEFT)
+                                .bottom_0()
+                                .child(popout_buttons),
+                        ),
+                    )
                     .child(
                         div()
                             .id(SharedString::from(format!("{card_id}-box-wheel")))
-                            .w(px(INPUT_WIDTH))
+                            .w(VOLUME_BOX_WIDTH)
                             .on_scroll({
                                 let fader = active_fader.clone();
                                 move |event, window, cx| {
@@ -554,13 +562,6 @@ impl ChannelStrip {
                                 }
                             })
                             .child(Input::new(&volume_input).small()),
-                    )
-                    .child(
-                        div()
-                            .absolute()
-                            .left(POPOUT_BUTTON_LEFT)
-                            .bottom_0()
-                            .child(popout_buttons),
                     ),
             );
 
