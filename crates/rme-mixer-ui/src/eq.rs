@@ -17,7 +17,7 @@ const LOWCUT_SLOPES: [&str; 4] = ["6 dB/o", "12 dB/o", "18 dB/o", "24 dB/o"];
 const BAND1_TYPES: [&str; 4] = ["Peak", "Low Shelf", "High Pass", "Low Pass"];
 const BAND3_TYPES: [&str; 4] = ["Peak", "High Shelf", "Low Pass", "High Pass"];
 const EQ_FADER_HEIGHT: Pixels = px(56.);
-const PLOT_HEIGHT: Pixels = px(56.);
+const PLOT_HEIGHT: Pixels = px(72.);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum FilterType {
@@ -434,6 +434,7 @@ impl Render for EqPanel {
         let mut types = div()
             .flex()
             .gap_1()
+            .mt_1()
             .child(div().w(px(36.)).text_xs().child("Type"));
         for band in 0..3 {
             let label = band_type_name(band, self.band_type[band]);
@@ -499,11 +500,35 @@ impl Render for EqPanel {
                             cx.notify();
                         })),
                 )
-                .child(Select::new(&self.slope).small())
                 .child(
                     div()
-                        .w(px(72.))
-                        .child(Input::new(&self.lowcut_freq_input).small()),
+                        .flex()
+                        .items_center()
+                        .gap_1()
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(theme.muted_foreground)
+                                .child("Slope"),
+                        )
+                        .child(div().w(px(96.)).child(Select::new(&self.slope).small())),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_1()
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(theme.muted_foreground)
+                                .child("Frequency"),
+                        )
+                        .child(
+                            div()
+                                .w(px(72.))
+                                .child(Input::new(&self.lowcut_freq_input).small()),
+                        ),
                 );
         }
 
