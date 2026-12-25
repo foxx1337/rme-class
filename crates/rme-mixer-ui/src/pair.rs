@@ -164,6 +164,18 @@ impl VolumePair {
         self.volume
     }
 
+    pub fn left_fader(&self) -> Entity<VolumeFader> {
+        self.left.clone()
+    }
+
+    pub fn right_fader(&self) -> Entity<VolumeFader> {
+        self.right.clone()
+    }
+
+    pub fn peaks(&self) -> (f32, f32) {
+        (self.peak_l, self.peak_r)
+    }
+
     pub fn set_peaks(&mut self, left_db: f32, right_db: f32, cx: &mut Context<Self>) {
         self.peak_l = left_db;
         self.peak_r = right_db;

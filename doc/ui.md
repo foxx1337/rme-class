@@ -131,7 +131,9 @@ If more than one mark is in range, the closer mark wins.
 
 ## Stereo split and join
 
-`VolumePair` is one stereo strip or two mono strips.
+`VolumePair` holds one stereo pair or two mono levels. In the strip shell,
+a joined pair is one stereo strip. Unlinking shows two independent mono
+strips.
 
 Stereo shows one linked fader. Moving it writes the same dB to both sides.
 
@@ -222,20 +224,25 @@ Fader fill uses `blue`. Balance thumb uses `primary`.
 `ChannelStrip` in `strip.rs` is the review shell for one UCX II category.
 It reuses `VolumePair` / `VolumeFader`, meters, and stereo balance.
 
-Each strip shows:
+A joined stereo pair is one strip:
 
-- Category label and channel name
+- Category label and pair name
 - Mute (`M`) and solo (`S`)
-- The existing fader pair, including stereo split
+- Stereo toggle, balance, meters, and the linked fader
 - A stub submix label `Analog 1/2` on Input and Playback only
 - `Settings`, and on Input and Output also `EQ` and `D`
 
+Turning Stereo off splits the pair into two independent mono strips. Each
+mono strip keeps its own Stereo toggle, mute, solo, fader, and Settings /
+EQ / D panels. Turning Stereo on from either mono strip joins the pair
+again. Only the joined stereo strip shares those panels.
+
 Clicking a strip selects it. Mute dims the strip. Solo is UI-only.
 
-Settings, EQ, and D are exclusive. Opening one closes the others on that
-strip. Clicking the active button closes the enclosed panel. The panel sits
-immediately to the right of the strip. EQ and dynamics panels are still
-stubs. Playback has no EQ or D buttons.
+Settings, EQ, and D are exclusive on that strip. Opening one closes the
+others on the same strip. Clicking the active button closes the enclosed
+panel. The panel sits immediately to the right of the strip. EQ and
+dynamics panels are still stubs. Playback has no EQ or D buttons.
 
 The Settings panel holds local fake state. It does not talk to the card.
 The pop-out is the same height as the strip. Stereo and balance stay on the

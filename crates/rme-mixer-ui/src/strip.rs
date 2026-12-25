@@ -3,12 +3,14 @@
 use gpui_kit::base::ElementExt;
 use gpui_kit::base::Selectable;
 use gpui_kit::component::button::Button;
+use gpui_kit::component::switch::Switch;
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::component::Sizable as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::db::VolumeScale;
+use crate::meter::LevelMeter;
 use crate::pair::{stereo_pair_name, VolumePair};
 use crate::settings::SettingsPanel;
 use crate::stereo::StereoVolume;
@@ -134,19 +136,48 @@ pub enum ChannelStripEvent {
     Popout(Option<PopoutKind>),
 }
 
-/// One category strip: mute, solo, `VolumePair`, and pop-out buttons.
+/// Per-strip chrome: mute, solo, selection, and pop-out panels.
+struct StripChrome {
+    settings: Entity<SettingsPanel>,
+    mute: bool,
+    solo: bool,
+    selected: bool,
+    popout: Option<PopoutKind>,
+    height: Option<Pixels>,
+}
+
+impl StripChrome {
+    fn new(
+        id: &str,
+        category: StripCategory,
+        pair: Entity<VolumePair>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Self {
+        let settings =
+            cx.new(|cx| SettingsPanel::new(format!("{id}-settings"), category, pair, window, cx));
+        Self {
+            settings,
+            mute: false,
+            solo: false,
+            selected: false,
+            popout: None,
+            height: None,
+        }
+    }
+}
+
+/// One category pair: a joined stereo strip, or two independent mono strips.
 pub struct ChannelStrip {
     id: SharedString,
     category: StripCategory,
     left_name: SharedString,
     right_name: SharedString,
     pair: Entity<VolumePair>,
-    settings: Entity<SettingsPanel>,
-    mute: bool,
-    solo: bool,
-    selected: bool,
-    popout: Option<PopoutKind>,
-    strip_height: Option<Pixels>,
+    stereo: StripChrome,
+    left: StripChrome,
+    right: StripChrome,
+    _pair_observe: Subscription,
 }
 
 impl EventEmitter<ChannelStripEvent> for ChannelStrip {}
@@ -177,21 +208,21 @@ impl ChannelStrip {
             )
             .chrome(false)
         });
-        let settings = cx.new(|cx| {
-            SettingsPanel::new(format!("{id}-settings"), category, pair.clone(), window, cx)
-        });
+        let stereo_chrome =
+            StripChrome::new(&format!("{id}-stereo"), category, pair.clone(), window, cx);
+        let left = StripChrome::new(&format!("{id}-left"), category, pair.clone(), window, cx);
+        let right = StripChrome::new(&format!("{id}-right"), category, pair.clone(), window, cx);
+        let pair_observe = cx.observe(&pair, |_, _, cx| cx.notify());
         Self {
             id,
             category,
             left_name,
             right_name,
             pair,
-            settings,
-            mute: false,
-            solo: false,
-            selected: false,
-            popout: None,
-            strip_height: None,
+            stereo: stereo_chrome,
+            left,
+            right,
+            _pair_observe: pair_observe,
         }
     }
 
@@ -201,51 +232,140 @@ impl ChannelStrip {
     }
 
     pub fn set_selected(&mut self, selected: bool, cx: &mut Context<Self>) {
-        if self.selected != selected {
-            self.selected = selected;
-            cx.notify();
-        }
-    }
-
-    fn toggle_popout(&mut self, kind: PopoutKind, cx: &mut Context<Self>) {
-        self.popout = if self.popout == Some(kind) {
-            None
-        } else {
-            Some(kind)
-        };
-        cx.emit(ChannelStripEvent::Popout(self.popout));
+        self.stereo.selected = selected;
+        self.left.selected = selected;
+        self.right.selected = selected;
         cx.notify();
     }
 
-    fn title(&self, cx: &App) -> SharedString {
-        let stereo = self.pair.read(cx).volume().stereo;
-        if stereo {
-            stereo_pair_name(&self.left_name, &self.right_name).into()
-        } else {
-            format!("{}  {}", self.left_name, self.right_name).into()
+    fn chrome_mut(&mut self, side: StripSide) -> &mut StripChrome {
+        match side {
+            StripSide::Stereo => &mut self.stereo,
+            StripSide::Left => &mut self.left,
+            StripSide::Right => &mut self.right,
         }
     }
 }
 
-impl Render for ChannelStrip {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+#[derive(Clone, Copy)]
+enum StripSide {
+    Stereo,
+    Left,
+    Right,
+}
+
+impl ChannelStrip {
+    fn render_strip(&mut self, side: StripSide, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
-        let title = self.title(cx);
-        let popout = self.popout;
-        let mute = self.mute;
-        let solo = self.solo;
-        let selected = self.selected;
         let category = self.category;
-        let id = self.id.clone();
-        let strip_height = self.strip_height;
+        let pair = self.pair.read(cx);
+        let stereo_on = pair.volume().stereo;
+        let (peak_l, peak_r) = pair.peaks();
+        let left_fader = pair.left_fader();
+        let right_fader = pair.right_fader();
+        let (card_id, title, chrome_snapshot) = match side {
+            StripSide::Stereo => (
+                format!("{}-stereo", self.id),
+                stereo_pair_name(&self.left_name, &self.right_name),
+                (
+                    self.stereo.mute,
+                    self.stereo.solo,
+                    self.stereo.selected,
+                    self.stereo.popout,
+                    self.stereo.height,
+                    self.stereo.settings.clone(),
+                ),
+            ),
+            StripSide::Left => (
+                format!("{}-left", self.id),
+                self.left_name.to_string(),
+                (
+                    self.left.mute,
+                    self.left.solo,
+                    self.left.selected,
+                    self.left.popout,
+                    self.left.height,
+                    self.left.settings.clone(),
+                ),
+            ),
+            StripSide::Right => (
+                format!("{}-right", self.id),
+                self.right_name.to_string(),
+                (
+                    self.right.mute,
+                    self.right.solo,
+                    self.right.selected,
+                    self.right.popout,
+                    self.right.height,
+                    self.right.settings.clone(),
+                ),
+            ),
+        };
+        let (mute, solo, selected, popout, strip_height, settings) = chrome_snapshot;
         let entity = cx.entity().clone();
 
+        let faders = match side {
+            StripSide::Stereo => self.pair.clone().into_any_element(),
+            StripSide::Left => div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(
+                    Switch::new(SharedString::from(format!("{card_id}-stereo")))
+                        .small()
+                        .label("Stereo")
+                        .checked(false)
+                        .on_change(cx.listener(|this, checked, window, cx| {
+                            if *checked {
+                                this.pair
+                                    .update(cx, |pair, cx| pair.set_stereo(true, window, cx));
+                            }
+                        })),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .items_end()
+                        .gap_1()
+                        .child(LevelMeter::new(format!("{card_id}-meter"), peak_l).height(px(220.)))
+                        .child(left_fader),
+                )
+                .into_any_element(),
+            StripSide::Right => div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(
+                    Switch::new(SharedString::from(format!("{card_id}-stereo")))
+                        .small()
+                        .label("Stereo")
+                        .checked(false)
+                        .on_change(cx.listener(|this, checked, window, cx| {
+                            if *checked {
+                                this.pair
+                                    .update(cx, |pair, cx| pair.set_stereo(true, window, cx));
+                            }
+                        })),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .items_end()
+                        .gap_1()
+                        .child(LevelMeter::new(format!("{card_id}-meter"), peak_r).height(px(220.)))
+                        .child(right_fader),
+                )
+                .into_any_element(),
+        };
+        let _ = stereo_on;
+
         let strip = div()
-            .id(SharedString::from(format!("{id}-card")))
+            .id(SharedString::from(format!("{card_id}-card")))
             .on_prepaint(move |bounds, _, cx| {
                 entity.update(cx, |this, cx| {
-                    if this.strip_height != Some(bounds.size.height) {
-                        this.strip_height = Some(bounds.size.height);
+                    let chrome = this.chrome_mut(side);
+                    if chrome.height != Some(bounds.size.height) {
+                        chrome.height = Some(bounds.size.height);
                         cx.notify();
                     }
                 });
@@ -261,8 +381,8 @@ impl Render for ChannelStrip {
             .when(mute, |this| this.opacity(0.55))
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(|this, _, _, cx| {
-                    this.selected = true;
+                cx.listener(move |this, _, _, cx| {
+                    this.chrome_mut(side).selected = true;
                     cx.emit(ChannelStripEvent::Selected);
                     cx.notify();
                 }),
@@ -285,29 +405,31 @@ impl Render for ChannelStrip {
                     .flex()
                     .gap_1()
                     .child(
-                        Button::new(SharedString::from(format!("{id}-mute")))
+                        Button::new(SharedString::from(format!("{card_id}-mute")))
                             .small()
                             .label("M")
                             .selected(mute)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.mute = !this.mute;
-                                cx.emit(ChannelStripEvent::Mute(this.mute));
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                let chrome = this.chrome_mut(side);
+                                chrome.mute = !chrome.mute;
+                                cx.emit(ChannelStripEvent::Mute(chrome.mute));
                                 cx.notify();
                             })),
                     )
                     .child(
-                        Button::new(SharedString::from(format!("{id}-solo")))
+                        Button::new(SharedString::from(format!("{card_id}-solo")))
                             .small()
                             .label("S")
                             .selected(solo)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.solo = !this.solo;
-                                cx.emit(ChannelStripEvent::Solo(this.solo));
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                let chrome = this.chrome_mut(side);
+                                chrome.solo = !chrome.solo;
+                                cx.emit(ChannelStripEvent::Solo(chrome.solo));
                                 cx.notify();
                             })),
                     ),
             )
-            .child(self.pair.clone())
+            .child(faders)
             .when(category.has_submix(), |this| {
                 this.child(
                     div()
@@ -321,31 +443,31 @@ impl Render for ChannelStrip {
                     .flex()
                     .gap_1()
                     .child(
-                        Button::new(SharedString::from(format!("{id}-settings")))
+                        Button::new(SharedString::from(format!("{card_id}-settings")))
                             .small()
                             .label("Settings")
                             .selected(popout == Some(PopoutKind::Settings))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.toggle_popout(PopoutKind::Settings, cx);
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.toggle_popout(side, PopoutKind::Settings, cx);
                             })),
                     )
                     .when(category.has_eq_dyn(), |this| {
                         this.child(
-                            Button::new(SharedString::from(format!("{id}-eq")))
+                            Button::new(SharedString::from(format!("{card_id}-eq")))
                                 .small()
                                 .label("EQ")
                                 .selected(popout == Some(PopoutKind::Eq))
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.toggle_popout(PopoutKind::Eq, cx);
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.toggle_popout(side, PopoutKind::Eq, cx);
                                 })),
                         )
                         .child(
-                            Button::new(SharedString::from(format!("{id}-dyn")))
+                            Button::new(SharedString::from(format!("{card_id}-dyn")))
                                 .small()
                                 .label("D")
                                 .selected(popout == Some(PopoutKind::Dynamics))
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.toggle_popout(PopoutKind::Dynamics, cx);
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.toggle_popout(side, PopoutKind::Dynamics, cx);
                                 })),
                         )
                     }),
@@ -353,7 +475,7 @@ impl Render for ChannelStrip {
 
         let panel = popout.map(|kind| {
             let mut body = div()
-                .id(SharedString::from(format!("{id}-popout")))
+                .id(SharedString::from(format!("{card_id}-popout")))
                 .flex()
                 .flex_col()
                 .gap_1()
@@ -378,7 +500,7 @@ impl Render for ChannelStrip {
                         .child(category.label()),
                 );
             if kind == PopoutKind::Settings {
-                body = body.child(self.settings.clone());
+                body = body.child(settings);
             } else {
                 let lines: &[&str] = match kind {
                     PopoutKind::Eq => &["EQ enable", "Plot", "Band 1/2/3", "Low Cut"],
@@ -404,6 +526,33 @@ impl Render for ChannelStrip {
             .gap_2()
             .child(strip)
             .when_some(panel, |this, panel| this.child(panel))
+    }
+
+    fn toggle_popout(&mut self, side: StripSide, kind: PopoutKind, cx: &mut Context<Self>) {
+        let chrome = self.chrome_mut(side);
+        chrome.popout = if chrome.popout == Some(kind) {
+            None
+        } else {
+            Some(kind)
+        };
+        cx.emit(ChannelStripEvent::Popout(chrome.popout));
+        cx.notify();
+    }
+}
+
+impl Render for ChannelStrip {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.pair.read(cx).volume().stereo {
+            self.render_strip(StripSide::Stereo, cx).into_any_element()
+        } else {
+            div()
+                .flex()
+                .items_start()
+                .gap_2()
+                .child(self.render_strip(StripSide::Left, cx))
+                .child(self.render_strip(StripSide::Right, cx))
+                .into_any_element()
+        }
     }
 }
 
