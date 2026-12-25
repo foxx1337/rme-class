@@ -204,6 +204,36 @@ impl Session {
         self.cmd.send(Cmd::Refresh).map_err(|_| Error::Disconnected)
     }
 
+    /// Wait until every listed register is present, or `refresh_timeout` elapses.
+    pub fn wait_for_registers(&self, regs: &[u16]) -> Result<()> {
+        let deadline = Instant::now() + self.refresh_timeout;
+        while Instant::now() < deadline {
+            let st = self.shared.state.lock().unwrap();
+            if !st.connected {
+                return Err(Error::Disconnected);
+            }
+            if regs.iter().all(|reg| st.raw(*reg).is_some()) {
+                return Ok(());
+            }
+            drop(st);
+            thread::sleep(Duration::from_millis(5));
+        }
+        let st = self.shared.state.lock().unwrap();
+        if regs.iter().all(|reg| st.raw(*reg).is_some()) {
+            Ok(())
+        } else {
+            Err(Error::RefreshTimeout)
+        }
+    }
+
+    /// Wait until clock source `0x3064` and sample rate `0x3065` are in the dump.
+    pub fn wait_for_clock(&self) -> Result<()> {
+        self.wait_for_registers(&[
+            crate::map::CLOCK_SOURCE_REG,
+            crate::map::CLOCK_SAMPLERATE_REG,
+        ])
+    }
+
     /// Read the in-memory model. Does not touch hardware.
     pub fn snapshot(&self) -> UcxiiState {
         self.shared.state.lock().unwrap().clone()
