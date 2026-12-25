@@ -415,7 +415,9 @@ impl Render for EqPanel {
                         }
                     }
                     if let Ok(path) = path.build() {
-                        window.paint_path(path, curve);
+                        window.with_content_mask(Some(ContentMask { bounds }), |window| {
+                            window.paint_path(path, curve);
+                        });
                     }
                 },
             )
