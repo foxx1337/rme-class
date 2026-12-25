@@ -188,7 +188,7 @@ impl UiTest {
 
         Self {
             strips,
-            status: "Click a strip to select it. M mute, S solo. Settings / EQ / D open a stub panel to the right.".into(),
+            status: "Click a strip to select it. M mute, S solo. Settings opens the category panel; EQ / D are still stubs.".into(),
             tick: 0.0,
             _subscriptions: subscriptions,
             _meter_task: meter_task,

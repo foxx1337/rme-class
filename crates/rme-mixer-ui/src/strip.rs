@@ -1,14 +1,15 @@
 //! Channel-strip shell for one UCX II category.
 
+use gpui_kit::base::Selectable;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::component::Sizable as _;
 use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::base::Selectable;
 use gpui_kit::*;
 
 use crate::db::VolumeScale;
 use crate::pair::{stereo_pair_name, VolumePair};
+use crate::settings::SettingsPanel;
 use crate::stereo::StereoVolume;
 
 /// UCX II strip category. Flags follow `rme-ucxii` channel tables.
@@ -53,73 +54,55 @@ impl StripCategory {
         !matches!(self, Self::Playback)
     }
 
-    pub fn settings_stub(self) -> &'static [&'static str] {
+    pub fn is_output(self) -> bool {
+        matches!(
+            self,
+            Self::OutputAnalog | Self::OutputPhones | Self::OutputDigital
+        )
+    }
+
+    pub fn has_48v(self) -> bool {
+        matches!(self, Self::InputMicLine)
+    }
+
+    pub fn has_hiz(self) -> bool {
+        matches!(self, Self::InputInstLine)
+    }
+
+    pub fn has_autoset(self) -> bool {
+        matches!(
+            self,
+            Self::InputMicLine | Self::InputInstLine | Self::InputAnalog
+        )
+    }
+
+    pub fn gain_max_db(self) -> Option<f32> {
         match self {
-            Self::InputMicLine => &[
-                "Stereo",
-                "48V",
-                "Gain",
-                "Autoset",
-                "FX Send",
-                "Width",
-                "M/S Proc.",
-                "Phase L/R",
-                "Low Cut",
-            ],
-            Self::InputInstLine => &[
-                "Stereo",
-                "Instr. / hi-Z",
-                "Reflevel +13/+19",
-                "Gain",
-                "Autoset",
-                "FX Send",
-                "Width",
-                "M/S Proc.",
-                "Phase L/R",
-                "Low Cut",
-            ],
-            Self::InputAnalog => &[
-                "Stereo",
-                "Reflevel +13/+19",
-                "Gain",
-                "Autoset",
-                "FX Send",
-                "Width",
-                "M/S Proc.",
-                "Phase L/R",
-                "Low Cut",
-            ],
-            Self::InputDigital => &[
-                "Stereo",
-                "FX Send",
-                "Width",
-                "M/S Proc.",
-                "Phase L/R",
-                "Low Cut",
-            ],
-            Self::Playback => &["Stereo", "Width", "FX Send", "Phase L/R", "M/S Proc."],
-            Self::OutputAnalog => &[
-                "Stereo",
-                "Reflevel +4/+13/+19",
-                "FX Return",
-                "Width",
-                "Phase L/R",
-                "Low Cut",
-                "Crossfeed",
-                "Volume cal",
-            ],
-            Self::OutputPhones => &[
-                "Stereo",
-                "Reflevel Low/High",
-                "FX Return",
-                "Width",
-                "Phase L/R",
-                "Low Cut",
-                "Crossfeed",
-                "Volume cal",
-            ],
-            Self::OutputDigital => &["Stereo", "FX Return", "Width", "Phase L/R", "Low Cut"],
+            Self::InputMicLine => Some(75.0),
+            Self::InputInstLine | Self::InputAnalog => Some(24.0),
+            _ => None,
         }
+    }
+
+    pub fn reflevel_names(self) -> &'static [&'static str] {
+        match self {
+            Self::InputInstLine | Self::InputAnalog => &["+13", "+19"],
+            Self::OutputAnalog => &["+4", "+13", "+19"],
+            Self::OutputPhones => &["Low", "High"],
+            _ => &[],
+        }
+    }
+
+    pub fn has_ms(self) -> bool {
+        !self.is_output()
+    }
+
+    pub fn has_lowcut(self) -> bool {
+        !matches!(self, Self::Playback)
+    }
+
+    pub fn has_output_trim(self) -> bool {
+        matches!(self, Self::OutputAnalog | Self::OutputPhones)
     }
 }
 
@@ -157,6 +140,7 @@ pub struct ChannelStrip {
     left_name: SharedString,
     right_name: SharedString,
     pair: Entity<VolumePair>,
+    settings: Entity<SettingsPanel>,
     mute: bool,
     solo: bool,
     selected: bool,
@@ -191,12 +175,16 @@ impl ChannelStrip {
             )
             .chrome(false)
         });
+        let settings = cx.new(|cx| {
+            SettingsPanel::new(format!("{id}-settings"), category, pair.clone(), window, cx)
+        });
         Self {
             id,
             category,
             left_name,
             right_name,
             pair,
+            settings,
             mute: false,
             solo: false,
             selected: false,
@@ -360,7 +348,7 @@ impl Render for ChannelStrip {
                 .border_1()
                 .border_color(theme.border)
                 .bg(theme.background)
-                .min_w(px(160.))
+                .min_w(px(180.))
                 .child(
                     div()
                         .text_sm()
@@ -373,20 +361,25 @@ impl Render for ChannelStrip {
                         .text_color(theme.muted_foreground)
                         .child(category.label()),
                 );
-            let lines: &[&str] = match kind {
-                PopoutKind::Settings => category.settings_stub(),
-                PopoutKind::Eq => &["EQ enable", "Plot", "Band 1/2/3", "Low Cut"],
-                PopoutKind::Dynamics => &["Dynamics", "Compressor", "Expander", "Auto Level"],
-            };
-            for line in lines {
-                body = body.child(div().text_xs().text_color(theme.foreground).child(*line));
+            if kind == PopoutKind::Settings {
+                body = body.child(self.settings.clone());
+            } else {
+                let lines: &[&str] = match kind {
+                    PopoutKind::Eq => &["EQ enable", "Plot", "Band 1/2/3", "Low Cut"],
+                    PopoutKind::Dynamics => &["Dynamics", "Compressor", "Expander", "Auto Level"],
+                    PopoutKind::Settings => &[],
+                };
+                for line in lines {
+                    body = body.child(div().text_xs().text_color(theme.foreground).child(*line));
+                }
+                body = body.child(
+                    div()
+                        .text_xs()
+                        .text_color(theme.muted_foreground)
+                        .child("Stub for this review. Fields come later."),
+                );
             }
-            body.child(
-                div()
-                    .text_xs()
-                    .text_color(theme.muted_foreground)
-                    .child("Stub for this review. Fields come later."),
-            )
+            body
         });
 
         div()
@@ -409,5 +402,21 @@ mod tests {
         assert!(StripCategory::InputMicLine.has_eq_dyn());
         assert!(!StripCategory::OutputAnalog.has_submix());
         assert!(StripCategory::OutputPhones.has_eq_dyn());
+    }
+
+    #[test]
+    fn settings_flags_follow_ucxii_categories() {
+        assert!(StripCategory::InputMicLine.has_48v());
+        assert_eq!(StripCategory::InputMicLine.gain_max_db(), Some(75.0));
+        assert!(StripCategory::InputInstLine.has_hiz());
+        assert_eq!(StripCategory::InputAnalog.gain_max_db(), Some(24.0));
+        assert_eq!(StripCategory::InputDigital.gain_max_db(), None);
+        assert!(!StripCategory::Playback.has_lowcut());
+        assert_eq!(
+            StripCategory::OutputPhones.reflevel_names(),
+            &["Low", "High"]
+        );
+        assert!(StripCategory::OutputAnalog.has_output_trim());
+        assert!(!StripCategory::OutputDigital.has_ms());
     }
 }

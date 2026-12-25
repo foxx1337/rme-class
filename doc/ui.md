@@ -234,19 +234,28 @@ Clicking a strip selects it. Mute dims the strip. Solo is UI-only.
 
 Settings, EQ, and D are exclusive. Opening one closes the others on that
 strip. Clicking the active button closes the enclosed panel. The panel sits
-immediately to the right of the strip and lists stub field names for that
-category. EQ and dynamics fields are not built in this review. Playback has
-no EQ or D buttons.
+immediately to the right of the strip. EQ and dynamics panels are still
+stubs. Playback has no EQ or D buttons.
 
-Categories and settings stubs:
+The Settings panel holds local fake state. It does not talk to the card.
+dB fields reuse `VolumeFader`:
 
-| Category | Settings stub |
+- Input gain: Mic/Line 0…75 dB, Inst/Line and Analog 0…24 dB
+- FX Send on inputs and playback, FX Return on outputs: mixer scale
+- Volume cal on Analog and Phones outputs: −6…+6 dB
+
+Width uses the same −100…100 control as balance, and appears only while
+stereo is on. M/S Proc. and Phase R also appear only while stereo is on.
+
+| Category | Settings fields |
 | --- | --- |
-| Input Mic/Line | Stereo, 48V, Gain, Autoset, FX Send, Width, M/S Proc., Phase, Low Cut |
-| Input Inst/Line | Stereo, Instr. / hi-Z, Reflevel, Gain, Autoset, FX Send, Width, M/S Proc., Phase, Low Cut |
-| Input Analog | Stereo, Reflevel, Gain, Autoset, FX Send, Width, M/S Proc., Phase, Low Cut |
-| Input digital | Stereo, FX Send, Width, M/S Proc., Phase, Low Cut |
-| Playback | Stereo, Width, FX Send, Phase, M/S Proc. |
-| Output Analog | Stereo, Reflevel +4/+13/+19, FX Return, Width, Phase, Low Cut, Crossfeed, Volume cal |
-| Output Phones | Stereo, Reflevel Low/High, FX Return, Width, Phase, Low Cut, Crossfeed, Volume cal |
-| Output digital | Stereo, FX Return, Width, Phase, Low Cut |
+| Input Mic/Line | Stereo, 48V, Gain, Autoset, FX Send, Width, M/S Proc., Phase L/R, Low Cut |
+| Input Inst/Line | Stereo, Instr. / hi-Z, Reflevel +13/+19, Gain, Autoset, FX Send, Width, M/S Proc., Phase L/R, Low Cut |
+| Input Analog | Stereo, Reflevel +13/+19, Gain, Autoset, FX Send, Width, M/S Proc., Phase L/R, Low Cut |
+| Input digital | Stereo, FX Send, Width, M/S Proc., Phase L/R, Low Cut |
+| Playback | Stereo, Width, FX Send, Phase L/R, M/S Proc. |
+| Output Analog | Stereo, Reflevel +4/+13/+19, FX Return, Width, Phase L/R, Low Cut, Crossfeed, Volume cal |
+| Output Phones | Stereo, Reflevel Low/High, FX Return, Width, Phase L/R, Low Cut, Crossfeed, Volume cal |
+| Output digital | Stereo, FX Return, Width, Phase L/R, Low Cut |
+
+Low Cut has enable, slope 6/12/18/24 dB/o, and frequency 20…500 Hz.
