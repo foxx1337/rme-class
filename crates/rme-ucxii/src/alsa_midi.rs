@@ -1,0 +1,179 @@
+//! Linux ALSA raw MIDI discovery and open for Fireface UCX II.
+
+use std::ffi::CString;
+use std::io::{Read, Write};
+use std::time::Duration;
+
+use alsa::card::Iter as CardIter;
+use alsa::ctl::Ctl;
+use alsa::rawmidi::{Iter as MidiIter, Rawmidi};
+use alsa::Direction;
+
+use crate::error::{Error, Result};
+use crate::map::port_name_matches;
+use crate::transport::{DeviceId, MidiTransport};
+
+/// List class-compliant UCX II MIDI ports (raw subdevice 1).
+pub fn list_devices() -> Result<Vec<DeviceId>> {
+    let mut out = Vec::new();
+    for card in CardIter::new() {
+        let Ok(card) = card else { continue };
+        let idx = card.get_index();
+        let ctl_name = format!("hw:{idx}");
+        let Ok(ctl) = Ctl::new(&ctl_name, false) else {
+            continue;
+        };
+        for info in MidiIter::new(&ctl) {
+            let Ok(info) = info else { continue };
+            if info.get_subdevice() != 1 {
+                continue;
+            }
+            let sub_name = info.get_subdevice_name().unwrap_or_default();
+            let card_name = ctl
+                .card_info()
+                .ok()
+                .and_then(|c| c.get_name().ok().map(|s| s.to_string()))
+                .unwrap_or_default();
+            let name = if port_name_matches(&sub_name) {
+                sub_name.clone()
+            } else if port_name_matches(&card_name) {
+                card_name.clone()
+            } else {
+                continue;
+            };
+            let serial = parse_serial(&name).or_else(|| parse_serial(&card_name));
+            out.push(DeviceId {
+                name,
+                serial,
+                card: idx,
+                device: info.get_device(),
+                subdevice: info.get_subdevice(),
+                hw_name: format!("hw:{idx},{},{}", info.get_device(), info.get_subdevice()),
+            });
+        }
+    }
+    Ok(out)
+}
+
+fn parse_serial(name: &str) -> Option<String> {
+    let start = name.find('(')? + 1;
+    let end = name[start..].find(')')? + start;
+    Some(name[start..end].to_string())
+}
+
+/// Open the raw MIDI node for `id`.
+pub fn open_device(id: &DeviceId) -> Result<AlsaMidi> {
+    AlsaMidi::open(id)
+}
+
+/// ALSA raw MIDI transport.
+pub struct AlsaMidi {
+    id: DeviceId,
+    input: Rawmidi,
+    output: Rawmidi,
+    connected: bool,
+}
+
+impl AlsaMidi {
+    pub fn open(id: &DeviceId) -> Result<Self> {
+        let cname = CString::new(id.hw_name.as_str()).map_err(|_| Error::OpenFailed {
+            path: id.hw_name.clone(),
+            reason: "invalid device name".into(),
+        })?;
+        let input =
+            Rawmidi::open(&cname, Direction::Capture, true).map_err(|e| Error::OpenFailed {
+                path: format!("/dev/snd/midiC{}D{}", id.card, id.device),
+                reason: e.to_string(),
+            })?;
+        let output =
+            Rawmidi::open(&cname, Direction::Playback, true).map_err(|e| Error::OpenFailed {
+                path: format!("/dev/snd/midiC{}D{}", id.card, id.device),
+                reason: e.to_string(),
+            })?;
+        Ok(Self {
+            id: id.clone(),
+            input,
+            output,
+            connected: true,
+        })
+    }
+}
+
+impl MidiTransport for AlsaMidi {
+    fn write_midi(&mut self, bytes: &[u8]) -> Result<()> {
+        if !self.connected {
+            return Err(Error::Disconnected);
+        }
+        let mut off = 0;
+        while off < bytes.len() {
+            match self.output.io().write(&bytes[off..]) {
+                Ok(0) => {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                Ok(n) => off += n,
+                Err(e) => {
+                    self.connected = false;
+                    return Err(Error::Io {
+                        path: self.id.hw_name.clone(),
+                        source: std::io::Error::new(std::io::ErrorKind::Other, e.to_string()),
+                    });
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn read_midi(&mut self, buf: &mut [u8], timeout: Duration) -> Result<usize> {
+        if !self.connected {
+            return Err(Error::Disconnected);
+        }
+        let deadline = std::time::Instant::now() + timeout;
+        loop {
+            match self.input.io().read(buf) {
+                Ok(n) => return Ok(n),
+                Err(e) => {
+                    if e.kind() == std::io::ErrorKind::WouldBlock
+                        || e.kind() == std::io::ErrorKind::TimedOut
+                    {
+                        if std::time::Instant::now() >= deadline {
+                            return Ok(0);
+                        }
+                        std::thread::sleep(Duration::from_millis(1));
+                        continue;
+                    }
+                    self.connected = false;
+                    return Err(Error::Io {
+                        path: format!("/dev/snd/midiC{}D{}", self.id.card, self.id.device),
+                        source: e,
+                    });
+                }
+            }
+        }
+    }
+
+    fn identity(&self) -> &DeviceId {
+        &self.id
+    }
+
+    fn is_connected(&self) -> bool {
+        self.connected
+    }
+
+    fn close(&mut self) {
+        self.connected = false;
+    }
+}
+
+/// Re-open the same port identity after unplug.
+pub fn reopen(id: &DeviceId) -> Result<AlsaMidi> {
+    // Refresh hw name from current discovery in case card index changed.
+    if let Ok(list) = list_devices() {
+        if let Some(found) = list
+            .into_iter()
+            .find(|d| d.serial == id.serial && d.subdevice == 1 || d.hw_name == id.hw_name)
+        {
+            return AlsaMidi::open(&found);
+        }
+    }
+    AlsaMidi::open(id)
+}
