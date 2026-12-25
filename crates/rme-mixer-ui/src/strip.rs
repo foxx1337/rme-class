@@ -532,14 +532,14 @@ impl ChannelStrip {
                             })),
                     ),
             )
-            .child(div().w_full().child(faders))
             .child(
                 div()
+                    .relative()
+                    .w_full()
                     .flex()
-                    .flex_1()
-                    .items_start()
-                    .justify_between()
+                    .flex_col()
                     .gap_1()
+                    .child(faders)
                     .child(
                         div()
                             .id(SharedString::from(format!("{card_id}-box-wheel")))
@@ -554,7 +554,7 @@ impl ChannelStrip {
                             })
                             .child(Input::new(&volume_input).small()),
                     )
-                    .child(popout_buttons),
+                    .child(div().absolute().right_0().bottom_0().child(popout_buttons)),
             );
 
         let panel = popout.map(|kind| {
