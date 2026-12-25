@@ -19,7 +19,7 @@ use crate::settings::SettingsPanel;
 use crate::stereo::StereoVolume;
 
 /// Shared strip size. Stereo and mono cards use the same width.
-const STRIP_HEIGHT: Pixels = px(380.);
+const STRIP_HEIGHT: Pixels = px(360.);
 const STRIP_WIDTH: Pixels = px(132.);
 const BALANCE_SLOT: Pixels = px(BALANCE_HEIGHT);
 const METER_PAIR_WIDTH: Pixels = px(19.);
