@@ -250,16 +250,18 @@ The Settings panel holds local fake state. It does not talk to the card.
 Every strip uses one fixed height, sized to the tallest Settings panel
 (Input Inst/Line in stereo). The main fader and meter travel is 196 px so
 that stereo strip fits that height. The Settings pop-out uses the same
-height, with 88 px faders so every control fits. Stereo and balance stay
-on the strip and are not repeated in Settings.
+height, with 176 px faders so Gain, FX Send / Return, and Volume cal use
+the space left after Low Cut moved to EQ. Stereo and balance stay on the
+strip and are not repeated in Settings.
 dB fields reuse `VolumeFader`:
 
 - Input gain: Mic/Line 0…75 dB, Inst/Line and Analog 0…24 dB
 - FX Send on inputs and playback, FX Return on outputs: mixer scale
 - Volume cal on Analog and Phones outputs: −6…+6 dB
 
-M/S Proc. and Phase R appear only while the strip is stereo. Autoset has
-the tooltip `Automatically set the input gain`.
+M/S Proc. and Phase R appear only while the strip is stereo. 48V has the
+tooltip `Phantom power`. Autoset has the tooltip `Automatically set the
+input gain`.
 
 | Category | Settings fields |
 | --- | --- |

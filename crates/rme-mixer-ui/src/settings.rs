@@ -12,7 +12,8 @@ use crate::fader::{VolumeFader, VolumeFaderEvent};
 use crate::pair::VolumePair;
 use crate::strip::StripCategory;
 
-const SETTINGS_FADER_HEIGHT: Pixels = px(88.);
+/// Settings fader travel, using the space left after Low Cut moved to EQ.
+const SETTINGS_FADER_HEIGHT: Pixels = px(176.);
 
 fn gain_scale(max_db: f32) -> VolumeScale {
     VolumeScale {
@@ -150,6 +151,7 @@ impl Render for SettingsPanel {
                 Switch::new(SharedString::from(format!("{id}-48v")))
                     .small()
                     .label("48V")
+                    .tooltip("Phantom power")
                     .checked(self.phantom_48v)
                     .on_change(cx.listener(|this, checked, _, cx| {
                         this.phantom_48v = *checked;
