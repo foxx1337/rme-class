@@ -8,7 +8,8 @@ cargo run -p rme-mixer-ui --bin ui-test
 ```
 
 The full mixer window is a later step. `ui-test` feeds fake fader values and
-fake meter peaks. It does not talk to the UCX II crate.
+fake meter peaks. It does not talk to the UCX II crate. The current review
+shows one channel-strip shell per UCX II category.
 
 ## Fader range
 
@@ -180,7 +181,9 @@ Name rules:
 - Shared prefix plus ` L` / ` R`: `SPDIF L` + `SPDIF R` → `SPDIF`.
 - Otherwise: `left/right`.
 
-`ui-test` uses Analog 5/6, Analog 7/8, and Phones 7/8.
+`ui-test` shows one strip per UCX II category: Mic/Line 1/2, Inst/Line 3/4,
+Analog 5/6, SPDIF, Playback Analog 1/2, Output Analog 1/2, Phones 7/8, and
+ADAT 1/2.
 
 ## Meters
 
@@ -202,8 +205,8 @@ Layout:
 - Stereo: a left/right `MeterPair` to the left of the linked fader.
 - Mono: one meter to the left of each fader.
 
-`ui-test` drives peaks with a slow sine bounce every 50 ms. Analog 7/8 includes
-a right peak near clip. Phones 7/8 keeps the left peak at `-inf`.
+`ui-test` drives peaks with a slow sine bounce every 50 ms. Phones 7/8 keeps
+the left peak at `-inf`.
 
 ## Themes
 
@@ -211,5 +214,39 @@ a right peak near clip. Phones 7/8 keeps the left peak at `-inf`.
 `cx.theme()` tokens: `background`, `foreground`, `muted`, `muted_foreground`,
 `border`, `primary`, `blue`, `ring`, `success`, `warning`, and `danger`.
 
-Strip cards use `background` and `border`. Fader fill uses `blue`. Balance
-thumb uses `primary`.
+Strip cards use `background` and `border`. A selected strip uses `ring`.
+Fader fill uses `blue`. Balance thumb uses `primary`.
+
+## Channel strip shells
+
+`ChannelStrip` in `strip.rs` is the review shell for one UCX II category.
+It reuses `VolumePair` / `VolumeFader`, meters, and stereo balance.
+
+Each strip shows:
+
+- Category label and channel name
+- Mute (`M`) and solo (`S`)
+- The existing fader pair, including stereo split
+- A stub submix label `Analog 1/2` on Input and Playback only
+- `Settings`, and on Input and Output also `EQ` and `D`
+
+Clicking a strip selects it. Mute dims the strip. Solo is UI-only.
+
+Settings, EQ, and D are exclusive. Opening one closes the others on that
+strip. Clicking the active button closes the enclosed panel. The panel sits
+immediately to the right of the strip and lists stub field names for that
+category. EQ and dynamics fields are not built in this review. Playback has
+no EQ or D buttons.
+
+Categories and settings stubs:
+
+| Category | Settings stub |
+| --- | --- |
+| Input Mic/Line | Stereo, 48V, Gain, Autoset, FX Send, Width, M/S Proc., Phase, Low Cut |
+| Input Inst/Line | Stereo, Instr. / hi-Z, Reflevel, Gain, Autoset, FX Send, Width, M/S Proc., Phase, Low Cut |
+| Input Analog | Stereo, Reflevel, Gain, Autoset, FX Send, Width, M/S Proc., Phase, Low Cut |
+| Input digital | Stereo, FX Send, Width, M/S Proc., Phase, Low Cut |
+| Playback | Stereo, Width, FX Send, Phase, M/S Proc. |
+| Output Analog | Stereo, Reflevel +4/+13/+19, FX Return, Width, Phase, Low Cut, Crossfeed, Volume cal |
+| Output Phones | Stereo, Reflevel Low/High, FX Return, Width, Phase, Low Cut, Crossfeed, Volume cal |
+| Output digital | Stereo, FX Return, Width, Phase, Low Cut |

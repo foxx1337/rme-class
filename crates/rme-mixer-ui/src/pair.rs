@@ -3,6 +3,7 @@
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::component::Sizable as _;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::balance::{BalanceControl, BalanceEvent};
@@ -72,6 +73,7 @@ pub struct VolumePair {
     left: Entity<VolumeFader>,
     right: Entity<VolumeFader>,
     balance: Entity<BalanceControl>,
+    chrome: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -147,8 +149,15 @@ impl VolumePair {
             left,
             right,
             balance,
+            chrome: true,
             _subscriptions: subscriptions,
         }
+    }
+
+    /// Hide the pair card and title when a channel-strip shell draws them.
+    pub fn chrome(mut self, chrome: bool) -> Self {
+        self.chrome = chrome;
+        self
     }
 
     pub fn volume(&self) -> StereoVolume {
@@ -262,33 +271,68 @@ impl Render for VolumePair {
 
         if stereo {
             let title = SharedString::from(stereo_pair_name(&self.left_name, &self.right_name));
-            Self::strip_card(
-                &theme,
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(Self::strip_title(&theme, title))
-                    .child(self.stereo_switch(stereo, cx))
-                    .child(self.balance.clone())
-                    .child(
-                        div()
-                            .flex()
-                            .items_end()
-                            .gap_1()
-                            .child(
-                                MeterPair::new(
-                                    format!("{}-meters", self.id),
-                                    self.peak_l,
-                                    self.peak_r,
-                                )
+            let body = div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .when(self.chrome, |this| {
+                    this.child(Self::strip_title(&theme, title))
+                })
+                .child(self.stereo_switch(stereo, cx))
+                .child(self.balance.clone())
+                .child(
+                    div()
+                        .flex()
+                        .items_end()
+                        .gap_1()
+                        .child(
+                            MeterPair::new(format!("{}-meters", self.id), self.peak_l, self.peak_r)
                                 .height(meter_h),
-                            )
-                            .child(self.linked.clone()),
-                    ),
-            )
-            .into_any_element()
+                        )
+                        .child(self.linked.clone()),
+                );
+            if self.chrome {
+                Self::strip_card(&theme, body).into_any_element()
+            } else {
+                body.into_any_element()
+            }
         } else {
+            let left_card = div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .when(self.chrome, |this| {
+                    this.child(Self::strip_title(&theme, self.left_name.clone()))
+                })
+                .child(
+                    div()
+                        .flex()
+                        .items_end()
+                        .gap_1()
+                        .child(
+                            LevelMeter::new(format!("{}-meter-l", self.id), self.peak_l)
+                                .height(meter_h),
+                        )
+                        .child(self.left.clone()),
+                );
+            let right_card = div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .when(self.chrome, |this| {
+                    this.child(Self::strip_title(&theme, self.right_name.clone()))
+                })
+                .child(
+                    div()
+                        .flex()
+                        .items_end()
+                        .gap_1()
+                        .child(
+                            LevelMeter::new(format!("{}-meter-r", self.id), self.peak_r)
+                                .height(meter_h),
+                        )
+                        .child(self.right.clone()),
+                );
             div()
                 .flex()
                 .flex_col()
@@ -298,50 +342,16 @@ impl Render for VolumePair {
                     div()
                         .flex()
                         .gap_2()
-                        .child(Self::strip_card(
-                            &theme,
-                            div()
-                                .flex()
-                                .flex_col()
-                                .gap_1()
-                                .child(Self::strip_title(&theme, self.left_name.clone()))
-                                .child(
-                                    div()
-                                        .flex()
-                                        .items_end()
-                                        .gap_1()
-                                        .child(
-                                            LevelMeter::new(
-                                                format!("{}-meter-l", self.id),
-                                                self.peak_l,
-                                            )
-                                            .height(meter_h),
-                                        )
-                                        .child(self.left.clone()),
-                                ),
-                        ))
-                        .child(Self::strip_card(
-                            &theme,
-                            div()
-                                .flex()
-                                .flex_col()
-                                .gap_1()
-                                .child(Self::strip_title(&theme, self.right_name.clone()))
-                                .child(
-                                    div()
-                                        .flex()
-                                        .items_end()
-                                        .gap_1()
-                                        .child(
-                                            LevelMeter::new(
-                                                format!("{}-meter-r", self.id),
-                                                self.peak_r,
-                                            )
-                                            .height(meter_h),
-                                        )
-                                        .child(self.right.clone()),
-                                ),
-                        )),
+                        .child(if self.chrome {
+                            Self::strip_card(&theme, left_card).into_any_element()
+                        } else {
+                            left_card.into_any_element()
+                        })
+                        .child(if self.chrome {
+                            Self::strip_card(&theme, right_card).into_any_element()
+                        } else {
+                            right_card.into_any_element()
+                        }),
                 )
                 .into_any_element()
         }

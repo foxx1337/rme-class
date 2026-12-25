@@ -1,4 +1,4 @@
-//! Visual review harness for reusable volume / fader controls.
+//! Visual review harness for reusable volume / fader controls and strip shells.
 
 use std::time::Duration;
 
@@ -6,12 +6,95 @@ use gpui_kit::component::label::Label;
 use gpui_kit::component::radio::RadioGroup;
 use gpui_kit::component::{ActiveTheme, Theme, ThemeMode};
 use gpui_kit::*;
-use rme_mixer_ui::{VolumePair, VolumePairEvent, VolumeScale};
+use rme_mixer_ui::{ChannelStrip, ChannelStripEvent, StripCategory, VolumeScale};
+
+struct StripSpec {
+    id: &'static str,
+    category: StripCategory,
+    left: &'static str,
+    right: &'static str,
+    stereo: bool,
+    left_db: f32,
+    right_db: f32,
+}
+
+const STRIPS: &[StripSpec] = &[
+    StripSpec {
+        id: "in-mic",
+        category: StripCategory::InputMicLine,
+        left: "Mic/Line 1",
+        right: "Mic/Line 2",
+        stereo: false,
+        left_db: 0.0,
+        right_db: 0.0,
+    },
+    StripSpec {
+        id: "in-inst",
+        category: StripCategory::InputInstLine,
+        left: "Inst/Line 3",
+        right: "Inst/Line 4",
+        stereo: true,
+        left_db: -6.0,
+        right_db: -6.0,
+    },
+    StripSpec {
+        id: "in-analog",
+        category: StripCategory::InputAnalog,
+        left: "Analog 5",
+        right: "Analog 6",
+        stereo: true,
+        left_db: 0.0,
+        right_db: 0.0,
+    },
+    StripSpec {
+        id: "in-digital",
+        category: StripCategory::InputDigital,
+        left: "SPDIF L",
+        right: "SPDIF R",
+        stereo: true,
+        left_db: -12.0,
+        right_db: -12.0,
+    },
+    StripSpec {
+        id: "playback",
+        category: StripCategory::Playback,
+        left: "Analog 1",
+        right: "Analog 2",
+        stereo: true,
+        left_db: -3.0,
+        right_db: -3.0,
+    },
+    StripSpec {
+        id: "out-analog",
+        category: StripCategory::OutputAnalog,
+        left: "Analog 1",
+        right: "Analog 2",
+        stereo: true,
+        left_db: 0.0,
+        right_db: 0.0,
+    },
+    StripSpec {
+        id: "out-phones",
+        category: StripCategory::OutputPhones,
+        left: "Phones 7",
+        right: "Phones 8",
+        stereo: true,
+        left_db: f32::NEG_INFINITY,
+        right_db: f32::NEG_INFINITY,
+    },
+    StripSpec {
+        id: "out-digital",
+        category: StripCategory::OutputDigital,
+        left: "ADAT 1",
+        right: "ADAT 2",
+        stereo: true,
+        left_db: -9.0,
+        right_db: -9.0,
+    },
+];
 
 struct UiTest {
-    mix_stereo: Entity<VolumePair>,
-    mix_mono: Entity<VolumePair>,
-    output: Entity<VolumePair>,
+    strips: Vec<Entity<ChannelStrip>>,
     status: SharedString,
     tick: f32,
     _subscriptions: Vec<Subscription>,
@@ -20,62 +103,67 @@ struct UiTest {
 
 impl UiTest {
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let mix_stereo = cx.new(|cx| {
-            VolumePair::new(
-                "analog-56",
-                "Analog 5",
-                "Analog 6",
-                rme_mixer_ui::StereoVolume::new(VolumeScale::mixer(), true, 0.0, 0.0),
-                window,
-                cx,
-            )
-        });
-        let mix_mono = cx.new(|cx| {
-            VolumePair::new(
-                "analog-78",
-                "Analog 7",
-                "Analog 8",
-                rme_mixer_ui::StereoVolume::new(VolumeScale::mixer(), false, -6.0, -12.0),
-                window,
-                cx,
-            )
-        });
-        let output = cx.new(|cx| {
-            VolumePair::new(
-                "phones-78",
-                "Phones 7",
-                "Phones 8",
-                rme_mixer_ui::StereoVolume::new(
-                    VolumeScale::mixer(),
-                    true,
-                    f32::NEG_INFINITY,
-                    f32::NEG_INFINITY,
-                ),
-                window,
-                cx,
-            )
-        });
+        let strips: Vec<Entity<ChannelStrip>> = STRIPS
+            .iter()
+            .map(|spec| {
+                cx.new(|cx| {
+                    ChannelStrip::new(
+                        spec.id,
+                        spec.category,
+                        spec.left,
+                        spec.right,
+                        spec.stereo,
+                        spec.left_db,
+                        spec.right_db,
+                        window,
+                        cx,
+                    )
+                })
+            })
+            .collect();
 
-        let subscriptions = [&mix_stereo, &mix_mono, &output]
-            .into_iter()
-            .map(|pair| {
-                cx.subscribe(pair, |this, _, event: &VolumePairEvent, cx| {
+        let subscriptions = strips
+            .iter()
+            .enumerate()
+            .map(|(index, strip)| {
+                cx.subscribe(strip, move |this, _, event: &ChannelStripEvent, cx| {
                     match event {
-                        VolumePairEvent::Changed(volume) => {
-                            this.status = if volume.stereo {
-                                format!("stereo  {}", volume.scale.format(volume.left_db())).into()
-                            } else {
-                                format!(
-                                    "mono  {}   {}",
-                                    volume.scale.format(volume.left_db()),
-                                    volume.scale.format(volume.right_db())
-                                )
-                                .into()
-                            };
-                        }
-                        VolumePairEvent::Balance(value) => {
+                        ChannelStripEvent::Selected => {
+                            for (i, other) in this.strips.iter().enumerate() {
+                                other.update(cx, |strip, cx| strip.set_selected(i == index, cx));
+                            }
                             this.status =
-                                format!("balance  {}", rme_mixer_ui::format_balance(*value)).into();
+                                format!("selected  {}", STRIPS[index].category.label()).into();
+                        }
+                        ChannelStripEvent::Mute(on) => {
+                            this.status = format!(
+                                "mute  {}  {}",
+                                STRIPS[index].category.label(),
+                                if *on { "on" } else { "off" }
+                            )
+                            .into();
+                        }
+                        ChannelStripEvent::Solo(on) => {
+                            this.status = format!(
+                                "solo  {}  {}",
+                                STRIPS[index].category.label(),
+                                if *on { "on" } else { "off" }
+                            )
+                            .into();
+                        }
+                        ChannelStripEvent::Popout(kind) => {
+                            this.status = match kind {
+                                Some(kind) => format!(
+                                    "pop-out  {}  {}",
+                                    STRIPS[index].category.label(),
+                                    kind.title()
+                                )
+                                .into(),
+                                None => {
+                                    format!("pop-out  {}  closed", STRIPS[index].category.label())
+                                        .into()
+                                }
+                            };
                         }
                     }
                     cx.notify();
@@ -99,10 +187,8 @@ impl UiTest {
         });
 
         Self {
-            mix_stereo,
-            mix_mono,
-            output,
-            status: "Drag a fader or type in the box. Stereo shows the pair name; turn Stereo off to split into the two channel names.".into(),
+            strips,
+            status: "Click a strip to select it. M mute, S solo. Settings / EQ / D open a stub panel to the right.".into(),
             tick: 0.0,
             _subscriptions: subscriptions,
             _meter_task: meter_task,
@@ -111,15 +197,17 @@ impl UiTest {
 
     fn push_fake_meters(&mut self, cx: &mut Context<Self>) {
         let t = self.tick;
-        self.mix_stereo.update(cx, |pair, cx| {
-            pair.set_peaks(bounce(-12.0, t, 0.0), bounce(-18.0, t, 1.1), cx);
-        });
-        self.mix_mono.update(cx, |pair, cx| {
-            pair.set_peaks(bounce(-8.0, t, 0.4), bounce(1.5, t, 2.0), cx);
-        });
-        self.output.update(cx, |pair, cx| {
-            pair.set_peaks(f32::NEG_INFINITY, bounce(-24.0, t, 0.7), cx);
-        });
+        for (i, strip) in self.strips.iter().enumerate() {
+            let phase = i as f32 * 0.4;
+            strip.update(cx, |strip, cx| {
+                strip.set_peaks(bounce(-12.0, t, phase), bounce(-18.0, t, phase + 1.1), cx);
+            });
+        }
+        if let Some(phones) = self.strips.get(6) {
+            phones.update(cx, |strip, cx| {
+                strip.set_peaks(f32::NEG_INFINITY, bounce(-24.0, t, 0.7), cx);
+            });
+        }
         cx.notify();
     }
 }
@@ -163,26 +251,24 @@ impl Render for UiTest {
                             })),
                     ),
             )
-            .child(Label::new("ui-test — volume controls"))
+            .child(Label::new("ui-test — channel strip shells"))
             .child(
                 Label::new(format!(
-                    "Range {:+.1} … {:+.1} dB, step {:.1} dB, floor −{:.0} dB reads as -inf. Analog 5 and Analog 6 join as Analog 5/6.",
+                    "Range {:+.1} … {:+.1} dB, step {:.1} dB, floor −{:.0} dB reads as -inf. One strip per UCX II category. No live MIDI.",
                     scale.min_db, scale.max_db, scale.step_db, -scale.neg_inf_db
                 ))
                 .text_color(theme.muted_foreground),
             )
             .child(
                 div()
+                    .id("strip-row")
                     .flex()
-                    .gap_4()
+                    .gap_3()
                     .items_start()
-                    .child(self.mix_stereo.clone())
-                    .child(self.mix_mono.clone())
-                    .child(self.output.clone()),
+                    .overflow_x_scroll()
+                    .children(self.strips.iter().cloned()),
             )
-            .child(
-                Label::new(self.status.clone()).text_color(theme.muted_foreground),
-            )
+            .child(Label::new(self.status.clone()).text_color(theme.muted_foreground))
     }
 }
 
@@ -190,7 +276,7 @@ fn main() {
     application().with_assets(assets::Assets).run(|cx| {
         init(cx);
 
-        let bounds = Bounds::centered(None, size(px(1180.), px(680.)), cx);
+        let bounds = Bounds::centered(None, size(px(1480.), px(760.)), cx);
         open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
