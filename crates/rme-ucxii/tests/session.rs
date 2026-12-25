@@ -261,6 +261,51 @@ fn dump_packet_applies_many_registers() {
 }
 
 #[test]
+fn refresh_timeout_honors_session_options() {
+    let fake = FakeHandle::new();
+    fake.set_dump_on_refresh(false);
+    fake.set_echo_writes(false);
+    let mut opts = fast_opts();
+    opts.refresh_timeout = Duration::from_millis(80);
+    opts.reconnect = false;
+    let start = Instant::now();
+    match open_fake(fake, opts) {
+        Err(rme_ucxii::Error::RefreshTimeout) => {}
+        Err(e) => panic!("expected RefreshTimeout, got {e}"),
+        Ok(_) => panic!("expected RefreshTimeout"),
+    }
+    assert!(start.elapsed() < Duration::from_millis(800));
+}
+
+#[test]
+fn fake_close_releases_instance_without_killing_handle() {
+    let fake = FakeHandle::new();
+    let session = open_fake(fake.clone(), fast_opts()).expect("open fake");
+    session.close().unwrap();
+    let session = open_fake(fake, fast_opts()).expect("reopen fake after close");
+    assert!(session.snapshot().connected);
+    session.close().unwrap();
+}
+
+#[test]
+fn hardware_open_close_if_free() {
+    let Ok(devices) = rme_ucxii::list_devices() else {
+        return;
+    };
+    if devices.is_empty() {
+        return;
+    }
+    let id = devices[0].clone();
+    let Ok(session) = rme_ucxii::open(id.clone()) else {
+        return;
+    };
+    session.close().unwrap();
+    let session = rme_ucxii::open(id).expect("reopen after close");
+    assert!(session.snapshot().connected);
+    session.close().unwrap();
+}
+
+#[test]
 fn hardware_optional() {
     if std::env::var("RME_UCXII_MIDI").ok().as_deref() != Some("1") {
         return;

@@ -81,8 +81,8 @@ pub fn open_device(id: &DeviceId) -> Result<AlsaMidi> {
 /// ALSA raw MIDI transport.
 pub struct AlsaMidi {
     id: DeviceId,
-    input: Rawmidi,
-    output: Rawmidi,
+    input: Option<Rawmidi>,
+    output: Option<Rawmidi>,
     connected: bool,
 }
 
@@ -104,10 +104,26 @@ impl AlsaMidi {
             })?;
         Ok(Self {
             id: id.clone(),
-            input,
-            output,
+            input: Some(input),
+            output: Some(output),
             connected: true,
         })
+    }
+
+    fn close_ports(&mut self) {
+        self.connected = false;
+        if let Some(input) = self.input.take() {
+            let _ = input.drop();
+        }
+        if let Some(output) = self.output.take() {
+            let _ = output.drop();
+        }
+    }
+}
+
+impl Drop for AlsaMidi {
+    fn drop(&mut self) {
+        self.close_ports();
     }
 }
 
@@ -116,15 +132,19 @@ impl MidiTransport for AlsaMidi {
         if !self.connected {
             return Err(Error::Disconnected);
         }
+        let Some(output) = self.output.as_ref() else {
+            self.connected = false;
+            return Err(Error::Disconnected);
+        };
         let mut off = 0;
         while off < bytes.len() {
-            match self.output.io().write(&bytes[off..]) {
+            match output.io().write(&bytes[off..]) {
                 Ok(0) => {
                     std::thread::sleep(Duration::from_millis(1));
                 }
                 Ok(n) => off += n,
                 Err(e) => {
-                    self.connected = false;
+                    self.close_ports();
                     return Err(Error::Io {
                         path: self.id.hw_name.clone(),
                         source: std::io::Error::new(std::io::ErrorKind::Other, e.to_string()),
@@ -141,7 +161,11 @@ impl MidiTransport for AlsaMidi {
         }
         let deadline = std::time::Instant::now() + timeout;
         loop {
-            match self.input.io().read(buf) {
+            let Some(input) = self.input.as_ref() else {
+                self.connected = false;
+                return Err(Error::Disconnected);
+            };
+            match input.io().read(buf) {
                 Ok(n) => return Ok(n),
                 Err(e) => {
                     if is_idle_midi_read(&e) {
@@ -151,7 +175,7 @@ impl MidiTransport for AlsaMidi {
                         std::thread::sleep(Duration::from_millis(1));
                         continue;
                     }
-                    self.connected = false;
+                    self.close_ports();
                     return Err(Error::Io {
                         path: format!("/dev/snd/midiC{}D{}", self.id.card, self.id.device),
                         source: e,
@@ -170,7 +194,7 @@ impl MidiTransport for AlsaMidi {
     }
 
     fn close(&mut self) {
-        self.connected = false;
+        self.close_ports();
     }
 }
 

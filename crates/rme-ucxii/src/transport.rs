@@ -89,6 +89,14 @@ impl FakeHandle {
         self.inner.lock().unwrap().connected = true;
     }
 
+    pub fn set_dump_on_refresh(&self, dump: bool) {
+        self.inner.lock().unwrap().dump_on_refresh = dump;
+    }
+
+    pub fn set_echo_writes(&self, echo: bool) {
+        self.inner.lock().unwrap().echo_writes = echo;
+    }
+
     pub fn inject(&self, bytes: &[u8]) {
         self.inner
             .lock()
@@ -150,6 +158,7 @@ impl FakeHandle {
 pub struct FakeDevice {
     id: DeviceId,
     handle: FakeHandle,
+    closed: bool,
 }
 
 impl FakeDevice {
@@ -157,6 +166,7 @@ impl FakeDevice {
         Self {
             id: DeviceId::fake(),
             handle,
+            closed: false,
         }
     }
 
@@ -194,7 +204,7 @@ impl FakeDevice {
 
 impl MidiTransport for FakeDevice {
     fn write_midi(&mut self, bytes: &[u8]) -> Result<()> {
-        if !self.handle.inner.lock().unwrap().connected {
+        if self.closed || !self.handle.inner.lock().unwrap().connected {
             return Err(Error::Disconnected);
         }
         self.process_host_writes(bytes);
@@ -205,6 +215,9 @@ impl MidiTransport for FakeDevice {
         let deadline = std::time::Instant::now() + timeout;
         loop {
             {
+                if self.closed {
+                    return Err(Error::Disconnected);
+                }
                 let mut g = self.handle.inner.lock().unwrap();
                 if !g.connected {
                     return Err(Error::Disconnected);
@@ -229,11 +242,11 @@ impl MidiTransport for FakeDevice {
     }
 
     fn is_connected(&self) -> bool {
-        self.handle.inner.lock().unwrap().connected
+        !self.closed && self.handle.inner.lock().unwrap().connected
     }
 
     fn close(&mut self) {
-        self.handle.disconnect();
+        self.closed = true;
     }
 }
 

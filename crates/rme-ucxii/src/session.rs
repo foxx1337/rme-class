@@ -104,6 +104,7 @@ pub struct Session {
     cmd: Sender<Cmd>,
     thread: Option<JoinHandle<()>>,
     id: DeviceId,
+    refresh_timeout: Duration,
 }
 
 /// Open a discovered device.
@@ -135,6 +136,7 @@ impl Session {
         fake: Option<FakeHandle>,
     ) -> Result<Session> {
         let restore = opts.restore.clone();
+        let refresh_timeout = opts.refresh_timeout;
         let shared = Arc::new(Shared {
             state: Mutex::new(UcxiiState::new()),
             subscribers: Mutex::new(Vec::new()),
@@ -163,6 +165,7 @@ impl Session {
             cmd: tx,
             thread: Some(thread),
             id,
+            refresh_timeout,
         };
         session.refresh()?;
         session.wait_refresh()?;
@@ -170,7 +173,7 @@ impl Session {
     }
 
     fn wait_refresh(&self) -> Result<()> {
-        let deadline = Instant::now() + Duration::from_secs(2);
+        let deadline = Instant::now() + self.refresh_timeout;
         while Instant::now() < deadline {
             let st = self.shared.state.lock().unwrap();
             if !st.registers.is_empty() || !st.connected {
@@ -396,6 +399,7 @@ fn io_loop(
                 fake.as_ref(),
                 &mut assembler,
             );
+            demand = shared.state.lock().unwrap().meter_demand;
             continue;
         }
 
@@ -480,6 +484,7 @@ fn handle_disconnect(
             emit(shared, Event::Connection(ConnectionState::Disconnected));
         }
     }
+    transport.close();
     if !opts.reconnect {
         thread::sleep(Duration::from_millis(50));
         return;
@@ -507,9 +512,14 @@ fn handle_disconnect(
             *assembler = SysExAssembler::new();
             *shared.restore_after_refresh.lock().unwrap() = true;
             let _ = write_reg(&mut **transport, REFRESH_REG, REFRESH_VALUE);
+            let demand = shared.state.lock().unwrap().meter_demand;
+            if demand.channel_meters {
+                let _ = transport.write_midi(&encode_meter_request());
+            }
             let mut st = shared.state.lock().unwrap();
             st.connected = true;
             st.connection = ConnectionState::Connected;
+            st.meter_demand = demand;
             emit(shared, Event::Connection(ConnectionState::Connected));
             return;
         }
