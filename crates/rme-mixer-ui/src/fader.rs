@@ -21,8 +21,8 @@ const FOCUS_RING_WIDTH: f32 = 22.0;
 const FOCUS_RING_OPACITY: f32 = 0.5;
 const UNITY_DB: f32 = 0.0;
 const FADER_MARKS_DB: [f32; 4] = [0.0, -6.0, -12.0, -40.0];
-/// Plain-wheel snap window around each mark. Three 0.1 dB ticks.
-const WHEEL_SNAP_DB: f32 = 0.3;
+/// Drag snap window around each mark. Three 0.1 dB ticks.
+const DRAG_SNAP_DB: f32 = 0.3;
 
 /// Events from a [`VolumeFader`].
 #[derive(Clone, Copy, Debug)]
@@ -104,6 +104,7 @@ impl VolumeFader {
         &mut self,
         position: Point<Pixels>,
         emit_release: bool,
+        snap: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -112,7 +113,10 @@ impl VolumeFader {
         };
         let height: f32 = bounds.size.height.into();
         let y: f32 = (position.y - bounds.origin.y).into();
-        let db = self.scale.db_from_track_y(y, height);
+        let mut db = self.scale.db_from_track_y(y, height);
+        if snap {
+            db = snap_drag_db(self.scale, db);
+        }
         let changed = self.scale.thumb_db(db) != self.scale.thumb_db(self.value_db)
             || self.scale.is_neg_inf(db) != self.scale.is_neg_inf(self.value_db);
         self.value_db = db;
@@ -140,7 +144,7 @@ impl VolumeFader {
             return;
         }
         self.dragging = true;
-        self.apply_pointer(event.position, false, window, cx);
+        self.apply_pointer(event.position, false, !event.modifiers.shift, window, cx);
     }
 
     fn on_mouse_move(
@@ -150,13 +154,13 @@ impl VolumeFader {
         cx: &mut Context<Self>,
     ) {
         if self.dragging {
-            self.apply_pointer(event.position, false, window, cx);
+            self.apply_pointer(event.position, false, !event.modifiers.shift, window, cx);
         }
     }
 
     fn on_mouse_up(&mut self, event: &MouseUpEvent, window: &mut Window, cx: &mut Context<Self>) {
         if self.dragging {
-            self.apply_pointer(event.position, true, window, cx);
+            self.apply_pointer(event.position, true, !event.modifiers.shift, window, cx);
         }
     }
 
@@ -190,10 +194,7 @@ impl VolumeFader {
             1.0
         };
         let signed = if axis > px(0.) { steps } else { -steps };
-        let mut next = self.scale.step_by(self.value_db, signed);
-        if !event.modifiers.shift {
-            next = snap_wheel_db(self.scale, self.value_db, next);
-        }
+        let next = self.scale.step_by(self.value_db, signed);
         self.apply_key_value(next, window, cx);
         cx.stop_propagation();
     }
@@ -274,42 +275,43 @@ impl VolumeFader {
     }
 }
 
-/// Snap a plain-wheel result onto a nearby mark when the step moved toward it.
-fn snap_wheel_db(scale: VolumeScale, current: f32, next: f32) -> f32 {
-    let current_db = scale.thumb_db(current);
-    let next_db = scale.thumb_db(next);
+/// Snap a dragged fader value onto a nearby mark.
+fn snap_drag_db(scale: VolumeScale, db: f32) -> f32 {
+    if scale.is_neg_inf(db) {
+        return db;
+    }
+    let thumb = scale.thumb_db(db);
     for mark in FADER_MARKS_DB {
-        let next_dist = (next_db - mark).abs();
-        let current_dist = (current_db - mark).abs();
-        if next_dist <= WHEEL_SNAP_DB + 1e-4 && next_dist < current_dist {
+        if (thumb - mark).abs() <= DRAG_SNAP_DB + 1e-4 {
             return scale.normalize(mark);
         }
     }
-    next
+    db
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{snap_wheel_db, WHEEL_SNAP_DB};
+    use super::{snap_drag_db, DRAG_SNAP_DB};
     use crate::db::VolumeScale;
 
     #[test]
-    fn plain_wheel_snaps_toward_marks() {
+    fn drag_snaps_within_short_distance() {
         let scale = VolumeScale::mixer();
-        assert!((WHEEL_SNAP_DB - 0.3).abs() < 1e-6);
-        assert!((snap_wheel_db(scale, -0.4, -0.3) - 0.0).abs() < 1e-5);
-        assert!((snap_wheel_db(scale, -5.7, -5.8) + 6.0).abs() < 1e-5);
-        assert!((snap_wheel_db(scale, -12.3, -12.2) + 12.0).abs() < 1e-5);
-        assert!((snap_wheel_db(scale, -39.7, -39.8) + 40.0).abs() < 1e-5);
+        assert!((DRAG_SNAP_DB - 0.3).abs() < 1e-6);
+        assert!((snap_drag_db(scale, -0.3) - 0.0).abs() < 1e-5);
+        assert!((snap_drag_db(scale, 0.2) - 0.0).abs() < 1e-5);
+        assert!((snap_drag_db(scale, -5.8) + 6.0).abs() < 1e-5);
+        assert!((snap_drag_db(scale, -12.2) + 12.0).abs() < 1e-5);
+        assert!((snap_drag_db(scale, -40.3) + 40.0).abs() < 1e-5);
     }
 
     #[test]
-    fn plain_wheel_leaves_marks_and_skips_far_values() {
+    fn drag_skips_far_values_and_inf() {
         let scale = VolumeScale::mixer();
-        assert!((snap_wheel_db(scale, 0.0, -0.1) + 0.1).abs() < 1e-5);
-        assert!((snap_wheel_db(scale, -0.2, -0.3) + 0.3).abs() < 1e-5);
-        assert!((snap_wheel_db(scale, -1.0, -0.9) + 0.9).abs() < 1e-5);
-        assert!((snap_wheel_db(scale, -6.0, -5.9) + 5.9).abs() < 1e-5);
+        assert!((snap_drag_db(scale, -0.4) + 0.4).abs() < 1e-5);
+        assert!((snap_drag_db(scale, -1.0) + 1.0).abs() < 1e-5);
+        assert!((snap_drag_db(scale, -6.4) + 6.4).abs() < 1e-5);
+        assert!(snap_drag_db(scale, f32::NEG_INFINITY).is_infinite());
     }
 }
 
