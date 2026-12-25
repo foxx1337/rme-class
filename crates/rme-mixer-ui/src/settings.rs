@@ -12,7 +12,7 @@ use crate::fader::{VolumeFader, VolumeFaderEvent};
 use crate::pair::VolumePair;
 use crate::strip::StripCategory;
 
-const SETTINGS_FADER_HEIGHT: Pixels = px(160.);
+const SETTINGS_FADER_HEIGHT: Pixels = px(88.);
 const LOWCUT_SLOPES: [&str; 4] = ["6 dB/o", "12 dB/o", "18 dB/o", "24 dB/o"];
 
 fn gain_scale(max_db: f32) -> VolumeScale {

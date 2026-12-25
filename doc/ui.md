@@ -245,8 +245,10 @@ panel. The panel sits immediately to the right of the strip. EQ and
 dynamics panels are still stubs. Playback has no EQ or D buttons.
 
 The Settings panel holds local fake state. It does not talk to the card.
-The pop-out is the same height as the strip. Stereo and balance stay on the
-strip and are not repeated in Settings.
+Every strip uses one fixed height, the stereo case with balance. The
+Settings pop-out uses that same height, with shorter faders so every
+control fits. Stereo and balance stay on the strip and are not repeated in
+Settings.
 dB fields reuse `VolumeFader`:
 
 - Input gain: Mic/Line 0…75 dB, Inst/Line and Analog 0…24 dB

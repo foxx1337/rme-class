@@ -1,6 +1,5 @@
 //! Channel-strip shell for one UCX II category.
 
-use gpui_kit::base::ElementExt;
 use gpui_kit::base::Selectable;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::switch::Switch;
@@ -14,6 +13,10 @@ use crate::meter::LevelMeter;
 use crate::pair::{stereo_pair_name, VolumePair};
 use crate::settings::SettingsPanel;
 use crate::stereo::StereoVolume;
+
+/// Tallest strip: stereo selected, with balance above the fader.
+const STRIP_HEIGHT: Pixels = px(460.);
+const BALANCE_SLOT: Pixels = px(56.);
 
 /// UCX II strip category. Flags follow `rme-ucxii` channel tables.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -143,7 +146,6 @@ struct StripChrome {
     solo: bool,
     selected: bool,
     popout: Option<PopoutKind>,
-    height: Option<Pixels>,
 }
 
 impl StripChrome {
@@ -162,7 +164,6 @@ impl StripChrome {
             solo: false,
             selected: false,
             popout: None,
-            height: None,
         }
     }
 }
@@ -272,7 +273,6 @@ impl ChannelStrip {
                     self.stereo.solo,
                     self.stereo.selected,
                     self.stereo.popout,
-                    self.stereo.height,
                     self.stereo.settings.clone(),
                 ),
             ),
@@ -284,7 +284,6 @@ impl ChannelStrip {
                     self.left.solo,
                     self.left.selected,
                     self.left.popout,
-                    self.left.height,
                     self.left.settings.clone(),
                 ),
             ),
@@ -296,13 +295,11 @@ impl ChannelStrip {
                     self.right.solo,
                     self.right.selected,
                     self.right.popout,
-                    self.right.height,
                     self.right.settings.clone(),
                 ),
             ),
         };
-        let (mute, solo, selected, popout, strip_height, settings) = chrome_snapshot;
-        let entity = cx.entity().clone();
+        let (mute, solo, selected, popout, settings) = chrome_snapshot;
 
         let faders = match side {
             StripSide::Stereo => self.pair.clone().into_any_element(),
@@ -322,6 +319,7 @@ impl ChannelStrip {
                             }
                         })),
                 )
+                .child(div().h(BALANCE_SLOT))
                 .child(
                     div()
                         .flex()
@@ -347,6 +345,7 @@ impl ChannelStrip {
                             }
                         })),
                 )
+                .child(div().h(BALANCE_SLOT))
                 .child(
                     div()
                         .flex()
@@ -361,19 +360,11 @@ impl ChannelStrip {
 
         let strip = div()
             .id(SharedString::from(format!("{card_id}-card")))
-            .on_prepaint(move |bounds, _, cx| {
-                entity.update(cx, |this, cx| {
-                    let chrome = this.chrome_mut(side);
-                    if chrome.height != Some(bounds.size.height) {
-                        chrome.height = Some(bounds.size.height);
-                        cx.notify();
-                    }
-                });
-            })
             .flex()
             .flex_col()
             .gap_1()
             .p_2()
+            .h(STRIP_HEIGHT)
             .rounded_md()
             .border_1()
             .border_color(if selected { theme.ring } else { theme.border })
@@ -485,8 +476,8 @@ impl ChannelStrip {
                 .border_color(theme.border)
                 .bg(theme.background)
                 .min_w(px(180.))
+                .h(STRIP_HEIGHT)
                 .overflow_y_scroll()
-                .when_some(strip_height, |this, height| this.h(height))
                 .child(
                     div()
                         .text_sm()
