@@ -1,7 +1,8 @@
 //! Visual review harness for reusable volume / fader controls.
 
 use gpui_kit::component::label::Label;
-use gpui_kit::component::ActiveTheme;
+use gpui_kit::component::radio::RadioGroup;
+use gpui_kit::component::{ActiveTheme, Theme, ThemeMode};
 use gpui_kit::*;
 use rme_mixer_ui::{VolumePair, VolumePairEvent, VolumeScale};
 
@@ -82,6 +83,7 @@ impl Render for UiTest {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
         let scale = VolumeScale::mixer();
+        let theme_index = if theme.is_dark() { 1 } else { 0 };
 
         div()
             .flex()
@@ -91,6 +93,27 @@ impl Render for UiTest {
             .p_4()
             .bg(theme.background)
             .text_color(theme.foreground)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .child(Label::new("Theme"))
+                    .child(
+                        RadioGroup::horizontal("theme")
+                            .children(["Light", "Dark"])
+                            .selected_index(Some(theme_index))
+                            .on_change(cx.listener(|_, index: &usize, window, cx| {
+                                let mode = if *index == 1 {
+                                    ThemeMode::Dark
+                                } else {
+                                    ThemeMode::Light
+                                };
+                                Theme::change(mode, Some(window), cx);
+                                cx.notify();
+                            })),
+                    ),
+            )
             .child(Label::new("ui-test — volume controls"))
             .child(
                 Label::new(format!(

@@ -16,11 +16,6 @@ const TRACK_HIT_WIDTH: f32 = 28.0;
 const INPUT_WIDTH: f32 = 52.0;
 const DEFAULT_HEIGHT: f32 = 220.0;
 
-const TRACK_BG: u32 = 0x3f3f46;
-const TRACK_FILL: u32 = 0x2563eb;
-const THUMB_BG: u32 = 0xf4f4f5;
-const THUMB_BORDER: u32 = 0x18181b;
-const ZERO_TICK: u32 = 0xa1a1aa;
 const PAGE_STEPS: f32 = 10.0;
 const FOCUS_RING_WIDTH: f32 = 22.0;
 const FOCUS_RING_OPACITY: f32 = 0.5;
@@ -306,7 +301,7 @@ impl Render for VolumeFader {
                                     .w(px(TRACK_WIDTH))
                                     .h_full()
                                     .rounded_full()
-                                    .bg(rgb(TRACK_BG)),
+                                    .bg(theme.muted),
                             )
                             .child(
                                 div()
@@ -316,7 +311,7 @@ impl Render for VolumeFader {
                                     .w(px(TRACK_WIDTH))
                                     .h(fill_h)
                                     .rounded_full()
-                                    .bg(rgb(TRACK_FILL)),
+                                    .bg(theme.blue),
                             )
                             .child(
                                 div()
@@ -325,7 +320,7 @@ impl Render for VolumeFader {
                                     .bottom(zero_bottom)
                                     .w(px(TRACK_HIT_WIDTH - 2.0))
                                     .h(px(1.0))
-                                    .bg(rgb(ZERO_TICK)),
+                                    .bg(theme.muted_foreground),
                             )
                             .when(focused, |this| {
                                 this.child(
@@ -348,12 +343,12 @@ impl Render for VolumeFader {
                                     .w(px(THUMB_WIDTH))
                                     .h(px(THUMB_HEIGHT))
                                     .rounded_sm()
-                                    .bg(rgb(THUMB_BG))
+                                    .bg(theme.background)
                                     .border_1()
                                     .border_color(if focused {
                                         theme.ring
                                     } else {
-                                        rgb(THUMB_BORDER).into()
+                                        theme.foreground
                                     }),
                             ),
                     )
