@@ -73,6 +73,11 @@ impl BalanceControl {
         cx: &mut Context<Self>,
     ) {
         self.focus_handle.focus(window, cx);
+        if event.click_count >= 2 {
+            self.dragging = false;
+            self.set_value(0, cx);
+            return;
+        }
         self.dragging = true;
         self.apply_pointer(event.position, cx);
     }

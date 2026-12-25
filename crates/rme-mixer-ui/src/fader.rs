@@ -131,6 +131,11 @@ impl VolumeFader {
         cx: &mut Context<Self>,
     ) {
         self.focus_handle.focus(window, cx);
+        if event.click_count >= 2 {
+            self.dragging = false;
+            self.apply_key_value(self.scale.normalize(UNITY_DB), window, cx);
+            return;
+        }
         self.dragging = true;
         self.apply_pointer(event.position, false, window, cx);
     }
