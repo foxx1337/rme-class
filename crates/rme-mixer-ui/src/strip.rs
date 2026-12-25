@@ -354,13 +354,6 @@ impl ChannelStrip {
                 )
             });
 
-        let routing = category.has_submix().then(|| {
-            div()
-                .text_xs()
-                .text_color(theme.muted_foreground)
-                .child("Analog 1/2")
-        });
-
         let faders = match side {
             StripSide::Stereo => div()
                 .flex()
@@ -522,14 +515,7 @@ impl ChannelStrip {
                     .flex_1()
                     .items_stretch()
                     .gap_1()
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap_1()
-                            .child(faders)
-                            .when_some(routing, |this, routing| this.child(routing)),
-                    )
+                    .child(div().flex().flex_col().gap_1().child(faders))
                     .child(popout_buttons),
             );
 

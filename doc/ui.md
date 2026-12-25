@@ -9,7 +9,8 @@ cargo run -p rme-mixer-ui --bin ui-test
 
 The full mixer window is a later step. `ui-test` feeds fake fader values and
 fake meter peaks. It does not talk to the UCX II crate. The current review
-shows one channel-strip shell per UCX II category.
+shows one channel-strip shell per UCX II category and one global Submix
+control for the selected output.
 
 ## Fader range
 
@@ -232,12 +233,15 @@ A joined stereo pair is one strip:
 - Category label and pair name
 - Mute (`M`) and solo (`S`), with tooltips `Mute` and `Solo`
 - Stereo toggle, balance, meters, and the linked fader
-- The volume numeric box just below the slider, above the routing label
+- The volume numeric box just below the slider
 - Settings, EQ, and D stacked vertically to the right of the volume slider
   and aligned to the bottom of the strip. Settings uses `⚙` with tooltip
   `Settings`. EQ and D keep tooltips `Equalizer` and `Dynamics`. Playback
   has Settings only.
-- A stub submix label `Analog 1/2` on Input and Playback only
+
+Submix destination is one global application setting, with a single
+control. Strips do not show a per-strip output label. Input and playback
+faders address that one selected output. Output faders set output volume.
 
 Turning Stereo off splits the pair into two independent mono strips. Each
 mono strip keeps its own Stereo toggle, mute, solo, fader, and Settings /

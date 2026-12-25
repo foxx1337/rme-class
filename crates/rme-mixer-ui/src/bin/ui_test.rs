@@ -4,9 +4,22 @@ use std::time::Duration;
 
 use gpui_kit::component::label::Label;
 use gpui_kit::component::radio::RadioGroup;
-use gpui_kit::component::{ActiveTheme, Theme, ThemeMode};
+use gpui_kit::component::select::{SearchableVec, Select, SelectEvent, SelectState};
+use gpui_kit::component::{ActiveTheme, IndexPath, Sizable as _, Theme, ThemeMode};
 use gpui_kit::*;
 use rme_mixer_ui::{ChannelStrip, ChannelStripEvent, StripCategory, VolumeScale};
+
+const SUBMIX_DESTINATIONS: &[&str] = &[
+    "Analog 1/2",
+    "Analog 3/4",
+    "Analog 5/6",
+    "Phones 7/8",
+    "SPDIF",
+    "ADAT 1/2",
+    "ADAT 3/4",
+    "ADAT 5/6",
+    "ADAT 7/8",
+];
 
 struct StripSpec {
     id: &'static str,
@@ -95,6 +108,8 @@ const STRIPS: &[StripSpec] = &[
 
 struct UiTest {
     strips: Vec<Entity<ChannelStrip>>,
+    submix: Entity<SelectState<SearchableVec<&'static str>>>,
+    submix_name: SharedString,
     status: SharedString,
     tick: f32,
     _subscriptions: Vec<Subscription>,
@@ -122,7 +137,7 @@ impl UiTest {
             })
             .collect();
 
-        let subscriptions = strips
+        let subscriptions: Vec<_> = strips
             .iter()
             .enumerate()
             .map(|(index, strip)| {
@@ -171,6 +186,23 @@ impl UiTest {
             })
             .collect();
 
+        let submix = cx.new(|cx| {
+            SelectState::new(
+                SearchableVec::new(SUBMIX_DESTINATIONS.to_vec()),
+                Some(IndexPath::default()),
+                window,
+                cx,
+            )
+        });
+        let submix_observe = cx.subscribe(&submix, |this, _, event, cx| {
+            let SelectEvent::Confirm(value) = event;
+            if let Some(name) = value {
+                this.submix_name = (*name).into();
+                this.status = format!("submix  {name}").into();
+                cx.notify();
+            }
+        });
+
         let meter_task = cx.spawn(async move |this, cx| loop {
             cx.background_executor()
                 .timer(Duration::from_millis(50))
@@ -186,8 +218,13 @@ impl UiTest {
             }
         });
 
+        let mut subscriptions = subscriptions;
+        subscriptions.push(submix_observe);
+
         Self {
             strips,
+            submix,
+            submix_name: SUBMIX_DESTINATIONS[0].into(),
             status: "Click a strip to select it. M mute, S solo. ⚙ opens Settings; EQ holds Low Cut; D is still a stub.".into(),
             tick: 0.0,
             _subscriptions: subscriptions,
@@ -252,6 +289,21 @@ impl Render for UiTest {
                     ),
             )
             .child(Label::new("ui-test — channel strip shells"))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .child(Label::new("Submix"))
+                    .child(Select::new(&self.submix).small())
+                    .child(
+                        Label::new(format!(
+                            "Input and playback faders address {}.",
+                            self.submix_name
+                        ))
+                        .text_color(theme.muted_foreground),
+                    ),
+            )
             .child(
                 Label::new(format!(
                     "Range {:+.1} … {:+.1} dB, step {:.1} dB, floor −{:.0} dB reads as -inf. One strip per UCX II category. No live MIDI.",
