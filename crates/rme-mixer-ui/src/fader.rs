@@ -21,8 +21,9 @@ const FOCUS_RING_WIDTH: f32 = 22.0;
 const FOCUS_RING_OPACITY: f32 = 0.5;
 const UNITY_DB: f32 = 0.0;
 const FADER_MARKS_DB: [f32; 4] = [0.0, -6.0, -12.0, -40.0];
-/// Drag snap window around each mark. Three 0.1 dB ticks.
-const DRAG_SNAP_DB: f32 = 0.3;
+const DRAG_SNAP_AT_ZERO_DB: f32 = 1.0;
+const DRAG_SNAP_AT_MINUS_40_DB: f32 = 6.0;
+const DRAG_SNAP_INTERP_SPAN_DB: f32 = 40.0;
 
 /// Events from a [`VolumeFader`].
 #[derive(Clone, Copy, Debug)]
@@ -275,42 +276,64 @@ impl VolumeFader {
     }
 }
 
+/// Snap range grows linearly from 1 dB at 0 dB to 6 dB at -40 dB.
+fn drag_snap_range_db(mark: f32) -> f32 {
+    let t = ((-mark) / DRAG_SNAP_INTERP_SPAN_DB).clamp(0.0, 1.0);
+    DRAG_SNAP_AT_ZERO_DB + t * (DRAG_SNAP_AT_MINUS_40_DB - DRAG_SNAP_AT_ZERO_DB)
+}
+
 /// Snap a dragged fader value onto a nearby mark.
 fn snap_drag_db(scale: VolumeScale, db: f32) -> f32 {
     if scale.is_neg_inf(db) {
         return db;
     }
     let thumb = scale.thumb_db(db);
+    let mut best: Option<(f32, f32)> = None;
     for mark in FADER_MARKS_DB {
-        if (thumb - mark).abs() <= DRAG_SNAP_DB + 1e-4 {
-            return scale.normalize(mark);
+        let dist = (thumb - mark).abs();
+        if dist <= drag_snap_range_db(mark) + 1e-4 {
+            if best.map(|(_, best_dist)| dist < best_dist).unwrap_or(true) {
+                best = Some((mark, dist));
+            }
         }
     }
-    db
+    match best {
+        Some((mark, _)) => scale.normalize(mark),
+        None => db,
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{snap_drag_db, DRAG_SNAP_DB};
+    use super::{drag_snap_range_db, snap_drag_db};
     use crate::db::VolumeScale;
 
     #[test]
-    fn drag_snaps_within_short_distance() {
-        let scale = VolumeScale::mixer();
-        assert!((DRAG_SNAP_DB - 0.3).abs() < 1e-6);
-        assert!((snap_drag_db(scale, -0.3) - 0.0).abs() < 1e-5);
-        assert!((snap_drag_db(scale, 0.2) - 0.0).abs() < 1e-5);
-        assert!((snap_drag_db(scale, -5.8) + 6.0).abs() < 1e-5);
-        assert!((snap_drag_db(scale, -12.2) + 12.0).abs() < 1e-5);
-        assert!((snap_drag_db(scale, -40.3) + 40.0).abs() < 1e-5);
+    fn drag_snap_ranges_interpolate_by_mark() {
+        assert!((drag_snap_range_db(0.0) - 1.0).abs() < 1e-5);
+        assert!((drag_snap_range_db(-6.0) - 1.75).abs() < 1e-5);
+        assert!((drag_snap_range_db(-12.0) - 2.5).abs() < 1e-5);
+        assert!((drag_snap_range_db(-40.0) - 6.0).abs() < 1e-5);
     }
 
     #[test]
-    fn drag_skips_far_values_and_inf() {
+    fn drag_snaps_within_mark_range() {
         let scale = VolumeScale::mixer();
-        assert!((snap_drag_db(scale, -0.4) + 0.4).abs() < 1e-5);
-        assert!((snap_drag_db(scale, -1.0) + 1.0).abs() < 1e-5);
-        assert!((snap_drag_db(scale, -6.4) + 6.4).abs() < 1e-5);
+        assert!((snap_drag_db(scale, -1.0) - 0.0).abs() < 1e-5);
+        assert!((snap_drag_db(scale, 0.9) - 0.0).abs() < 1e-5);
+        assert!((snap_drag_db(scale, -7.7) + 6.0).abs() < 1e-5);
+        assert!((snap_drag_db(scale, -14.5) + 12.0).abs() < 1e-5);
+        assert!((snap_drag_db(scale, -34.0) + 40.0).abs() < 1e-5);
+        assert!((snap_drag_db(scale, -46.0) + 40.0).abs() < 1e-5);
+    }
+
+    #[test]
+    fn drag_skips_outside_mark_range_and_inf() {
+        let scale = VolumeScale::mixer();
+        assert!((snap_drag_db(scale, -1.1) + 1.1).abs() < 1e-5);
+        assert!((snap_drag_db(scale, 1.1) - 1.1).abs() < 1e-5);
+        assert!((snap_drag_db(scale, -7.8) + 7.8).abs() < 1e-5);
+        assert!((snap_drag_db(scale, -33.9) + 33.9).abs() < 1e-5);
         assert!(snap_drag_db(scale, f32::NEG_INFINITY).is_infinite());
     }
 }
