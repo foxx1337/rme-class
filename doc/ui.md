@@ -261,13 +261,13 @@ matches GTK oscmix: EQ enable, plot, and bands 1/2/3 with type, gain,
 frequency, and Q, plus Low Cut enable, slope, and frequency. The EQ
 toggle sits on the title line and uses `EQ` as its label. The panel does
 not repeat the category name. The plot is 72 px tall, and the band and
-Low Cut controls sit slightly below it. Band gain reuses `VolumeFader`
-on −20…+20 dB. Band 1 types
-are Peak, Low Shelf,
-High Pass, and Low Pass. Band 2 is Peak. Band 3 types are Peak, High
-Shelf, Low Pass, and High Pass. Frequency is 20…20000 Hz and Q is
-0.4…9.9, both edited in plain input boxes. Dynamics is still a stub.
-Playback has no EQ or D buttons.
+Low Cut controls sit slightly below it. Each band type button sits above
+its gain slider. There is no Type label. Band gain reuses `VolumeFader`
+on −20…+20 dB. Band 1 types are Peak, Low Shelf, High Pass, and Low
+Pass. Band 2 is Peak. Band 3 types are Peak, High Shelf, Low Pass, and
+High Pass. Frequency is 20…20000 Hz and Q is 0.4…9.9, both edited in
+plain input boxes. Dynamics is still a stub. Playback has no EQ or D
+buttons.
 
 The Settings panel holds local fake state. It does not talk to the card.
 Every strip uses one fixed size: 116 px wide and 360 px tall. Stereo and
@@ -302,7 +302,7 @@ input gain`.
 | Output Phones | Reflevel Low/High, FX Return, Phase L/R, Crossfeed, Volume cal |
 | Output digital | FX Return, Phase L/R |
 
-Low Cut lives in the EQ panel on Input and Output. It has enable, the
-label `Slope` next to a dropdown with 6/12/18/24 dB/o, and the label
-`Frequency` next to an input box for 20…500 Hz.
+Low Cut lives in the EQ panel on Input and Output. It has enable, then
+one line with the label `Slope` next to a dropdown with 6/12/18/24 dB/o
+and the label `Frequency` next to an input box for 20…500 Hz.
 Playback has no EQ or Low Cut.

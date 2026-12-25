@@ -576,7 +576,7 @@ impl ChannelStrip {
                 .border_color(theme.border)
                 .bg(theme.background)
                 .min_w(if kind == PopoutKind::Eq {
-                    px(280.)
+                    px(360.)
                 } else {
                     px(180.)
                 })
