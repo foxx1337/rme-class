@@ -40,3 +40,8 @@ pub use transport::{DeviceId, FakeDevice, FakeHandle, MidiTransport};
 pub fn list_devices() -> Result<Vec<DeviceId>> {
     alsa_midi::list_devices()
 }
+
+/// True when a nonblocking MIDI read is idle (`EAGAIN` / ALSA errno `-11`).
+pub fn is_idle_midi_read(err: &std::io::Error) -> bool {
+    alsa_midi::is_idle_midi_read(err)
+}

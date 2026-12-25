@@ -61,6 +61,18 @@ fn parse_serial(name: &str) -> Option<String> {
     Some(name[start..end].to_string())
 }
 
+/// True when a nonblocking ALSA read has no data yet.
+///
+/// `alsa` 0.9 maps `snd_rawmidi_read` failures with `from_raw_os_error(r as i32)`
+/// where `r` is negative, so an idle read arrives as raw errno `-11` rather than
+/// `WouldBlock`. Treat both that value and `+EAGAIN` as idle, not disconnect.
+pub fn is_idle_midi_read(err: &std::io::Error) -> bool {
+    matches!(
+        err.kind(),
+        std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+    ) || matches!(err.raw_os_error(), Some(11) | Some(-11))
+}
+
 /// Open the raw MIDI node for `id`.
 pub fn open_device(id: &DeviceId) -> Result<AlsaMidi> {
     AlsaMidi::open(id)
@@ -132,9 +144,7 @@ impl MidiTransport for AlsaMidi {
             match self.input.io().read(buf) {
                 Ok(n) => return Ok(n),
                 Err(e) => {
-                    if e.kind() == std::io::ErrorKind::WouldBlock
-                        || e.kind() == std::io::ErrorKind::TimedOut
-                    {
+                    if is_idle_midi_read(&e) {
                         if std::time::Instant::now() >= deadline {
                             return Ok(0);
                         }
@@ -176,4 +186,33 @@ pub fn reopen(id: &DeviceId) -> Result<AlsaMidi> {
         }
     }
     AlsaMidi::open(id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_idle_midi_read;
+    use std::io::{Error, ErrorKind};
+
+    #[test]
+    fn alsa_negative_eagain_is_idle_not_disconnect() {
+        let alsa_idle = Error::from_raw_os_error(-11);
+        assert_eq!(alsa_idle.raw_os_error(), Some(-11));
+        assert_ne!(alsa_idle.kind(), ErrorKind::WouldBlock);
+        assert!(is_idle_midi_read(&alsa_idle));
+    }
+
+    #[test]
+    fn posix_eagain_and_wouldblock_are_idle() {
+        assert!(is_idle_midi_read(&Error::from_raw_os_error(11)));
+        assert!(is_idle_midi_read(&Error::from(ErrorKind::WouldBlock)));
+        assert!(is_idle_midi_read(&Error::from(ErrorKind::TimedOut)));
+    }
+
+    #[test]
+    fn real_io_errors_are_not_idle() {
+        assert!(!is_idle_midi_read(&Error::from_raw_os_error(19))); // ENODEV
+        assert!(!is_idle_midi_read(&Error::from_raw_os_error(5))); // EIO
+        assert!(!is_idle_midi_read(&Error::from_raw_os_error(-19)));
+        assert!(!is_idle_midi_read(&Error::from(ErrorKind::BrokenPipe)));
+    }
 }
