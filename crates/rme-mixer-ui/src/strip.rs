@@ -2,6 +2,7 @@
 
 use gpui_kit::base::Selectable;
 use gpui_kit::component::button::Button;
+use gpui_kit::component::input::Input;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::component::Sizable as _;
@@ -11,6 +12,7 @@ use gpui_kit::*;
 use crate::balance::BALANCE_HEIGHT;
 use crate::db::VolumeScale;
 use crate::eq::EqPanel;
+use crate::fader::INPUT_WIDTH;
 use crate::meter::{LevelMeter, MeterPair};
 use crate::pair::{stereo_pair_name, VolumePair, FADER_HEIGHT};
 use crate::settings::SettingsPanel;
@@ -21,7 +23,6 @@ const STRIP_HEIGHT: Pixels = px(380.);
 const STRIP_WIDTH: Pixels = px(132.);
 const BALANCE_SLOT: Pixels = px(BALANCE_HEIGHT);
 const METER_PAIR_WIDTH: Pixels = px(19.);
-const FADER_COL_WIDTH: Pixels = px(68.);
 
 /// UCX II strip category. Flags follow `rme-ucxii` channel tables.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -276,6 +277,12 @@ impl ChannelStrip {
         let right_fader = pair.right_fader();
         let linked_fader = pair.linked_fader();
         let balance = pair.balance();
+        let active_fader = match side {
+            StripSide::Stereo => linked_fader.clone(),
+            StripSide::Left => left_fader.clone(),
+            StripSide::Right => right_fader.clone(),
+        };
+        let volume_input = active_fader.read(cx).input();
         let (card_id, title, chrome_snapshot) = match side {
             StripSide::Stereo => (
                 format!("{}-stereo", self.id),
@@ -360,6 +367,7 @@ impl ChannelStrip {
             StripSide::Stereo => div()
                 .flex()
                 .flex_col()
+                .w_full()
                 .gap_1()
                 .child(
                     Switch::new(SharedString::from(format!("{card_id}-stereo")))
@@ -379,7 +387,7 @@ impl ChannelStrip {
                         .flex()
                         .items_start()
                         .gap_1()
-                        .w(FADER_COL_WIDTH)
+                        .w_full()
                         .child(
                             MeterPair::new(format!("{card_id}-meters"), peak_l, peak_r)
                                 .height(FADER_HEIGHT),
@@ -390,6 +398,7 @@ impl ChannelStrip {
             StripSide::Left => div()
                 .flex()
                 .flex_col()
+                .w_full()
                 .gap_1()
                 .child(
                     Switch::new(SharedString::from(format!("{card_id}-stereo")))
@@ -409,7 +418,7 @@ impl ChannelStrip {
                         .flex()
                         .items_start()
                         .gap_1()
-                        .w(FADER_COL_WIDTH)
+                        .w_full()
                         .child(
                             div().w(METER_PAIR_WIDTH).flex().justify_end().child(
                                 LevelMeter::new(format!("{card_id}-meter"), peak_l)
@@ -422,6 +431,7 @@ impl ChannelStrip {
             StripSide::Right => div()
                 .flex()
                 .flex_col()
+                .w_full()
                 .gap_1()
                 .child(
                     Switch::new(SharedString::from(format!("{card_id}-stereo")))
@@ -441,7 +451,7 @@ impl ChannelStrip {
                         .flex()
                         .items_start()
                         .gap_1()
-                        .w(FADER_COL_WIDTH)
+                        .w_full()
                         .child(
                             div().w(METER_PAIR_WIDTH).flex().justify_end().child(
                                 LevelMeter::new(format!("{card_id}-meter"), peak_r)
@@ -522,19 +532,27 @@ impl ChannelStrip {
                             })),
                     ),
             )
+            .child(div().w_full().child(faders))
             .child(
                 div()
                     .flex()
                     .flex_1()
-                    .items_stretch()
+                    .items_start()
+                    .justify_between()
                     .gap_1()
                     .child(
                         div()
-                            .flex()
-                            .flex_col()
-                            .gap_1()
-                            .w(FADER_COL_WIDTH)
-                            .child(faders),
+                            .id(SharedString::from(format!("{card_id}-box-wheel")))
+                            .w(px(INPUT_WIDTH))
+                            .on_scroll({
+                                let fader = active_fader.clone();
+                                move |event, window, cx| {
+                                    fader.update(cx, |fader, cx| {
+                                        fader.handle_scroll(event, window, cx);
+                                    });
+                                }
+                            })
+                            .child(Input::new(&volume_input).small()),
                     )
                     .child(popout_buttons),
             );

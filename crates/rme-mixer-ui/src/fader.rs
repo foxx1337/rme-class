@@ -13,7 +13,7 @@ const TRACK_WIDTH: f32 = 6.0;
 const THUMB_WIDTH: f32 = 20.0;
 const THUMB_HEIGHT: f32 = 12.0;
 const TRACK_HIT_WIDTH: f32 = 28.0;
-const INPUT_WIDTH: f32 = 44.0;
+pub(crate) const INPUT_WIDTH: f32 = 44.0;
 const DEFAULT_HEIGHT: f32 = 160.0;
 
 const PAGE_STEPS: f32 = 10.0;
@@ -52,6 +52,7 @@ pub struct VolumeFader {
     value_db: f32,
     height: Pixels,
     box_below: bool,
+    hide_box: bool,
     dragging: bool,
     track_bounds: Option<Bounds<Pixels>>,
     focus_handle: FocusHandle,
@@ -81,6 +82,7 @@ impl VolumeFader {
             value_db,
             height: px(DEFAULT_HEIGHT),
             box_below: false,
+            hide_box: false,
             dragging: false,
             track_bounds: None,
             focus_handle: cx.focus_handle().tab_stop(true),
@@ -104,6 +106,25 @@ impl VolumeFader {
     pub fn box_below(mut self) -> Self {
         self.box_below = true;
         self
+    }
+
+    /// Draw only the slider. The strip places the numeric box itself.
+    pub fn hide_box(mut self) -> Self {
+        self.hide_box = true;
+        self
+    }
+
+    pub fn input(&self) -> Entity<InputState> {
+        self.input.clone()
+    }
+
+    pub fn handle_scroll(
+        &mut self,
+        event: &ScrollEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.on_scroll(event, window, cx);
     }
 
     pub fn value_db(&self) -> f32 {
@@ -480,7 +501,13 @@ impl Render for VolumeFader {
         let input = div()
             .w(px(INPUT_WIDTH))
             .child(Input::new(&self.input).small());
-        let controls = if self.box_below {
+        let controls = if self.hide_box {
+            div()
+                .id(SharedString::from(format!("{}-wheel", self.id)))
+                .on_scroll(cx.listener(Self::on_scroll))
+                .child(track)
+                .into_any_element()
+        } else if self.box_below {
             div()
                 .id(SharedString::from(format!("{}-wheel", self.id)))
                 .flex()

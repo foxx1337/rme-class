@@ -234,12 +234,13 @@ A joined stereo pair is one strip:
 
 - Category label and pair name
 - Mute (`M`) and solo (`S`), with tooltips `Mute` and `Solo`
-- Stereo toggle, balance, meters, and the linked fader
+- Stereo toggle, balance, meters, and the linked fader. Stereo and the
+  fader extend to the right edge of the strip.
 - The volume numeric box just below the slider
-- Settings, EQ, and D stacked vertically to the right of the volume slider
-  and aligned to the top of the fader. Settings uses `⚙` with tooltip
-  `Settings`. EQ and D keep tooltips `Equalizer` and `Dynamics`. Playback
-  has Settings only.
+- Settings, EQ, and D stacked vertically on the same row as the volume
+  box, aligned with that box. Settings uses `⚙` with tooltip `Settings`.
+  EQ and D keep tooltips `Equalizer` and `Dynamics`. Playback has
+  Settings only.
 
 Submix destination is one global application setting, with a single
 control. Strips do not show a per-strip output label. Input and playback
@@ -260,13 +261,13 @@ band labels. Dynamics is still a stub. Playback has no EQ or D buttons.
 
 The Settings panel holds local fake state. It does not talk to the card.
 Every strip uses one fixed size: 132 px wide and 380 px tall. Stereo and
-mono cards share that width, including when Stereo is switched. Settings,
-EQ, and D sit beside the fader and align to the top of the fader. The
-main fader and meter travel is
-160 px. The strip volume box sits below the slider. The Settings pop-out
-uses the same height, with 110 px faders so Gain, FX Send / Return, and
-Volume cal fit. Stereo and balance stay on the strip and are not repeated
-in Settings.
+mono cards share that width, including when Stereo is switched. Stereo
+and the fader extend to the right edge of the strip. Settings, EQ, and D
+sit on the volume-box row and align with that box. The main fader and
+meter travel is 160 px. The strip volume box sits below the slider. The
+Settings pop-out uses the same height, with 110 px faders so Gain, FX
+Send / Return, and Volume cal fit. Stereo and balance stay on the strip
+and are not repeated in Settings.
 dB fields reuse `VolumeFader`:
 
 - Input gain: Mic/Line 0…75 dB, Inst/Line and Analog 0…24 dB
