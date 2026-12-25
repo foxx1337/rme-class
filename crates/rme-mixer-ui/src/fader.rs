@@ -419,7 +419,7 @@ impl Render for VolumeFader {
                                     .bottom(bottom)
                                     .w(px(TRACK_HIT_WIDTH - 2.0))
                                     .h(px(1.0))
-                                    .bg(theme.muted_foreground)
+                                    .bg(theme.ring)
                             }))
                             .when(focused, |this| {
                                 this.child(

@@ -102,7 +102,7 @@ focuses it.
 ## Markers
 
 Each vertical fader draws ticks at 0, −6, −12, and −40 dB. The ticks use the
-theme `muted_foreground` token.
+theme `ring` token, the same color as the control focus indicator.
 
 ## Drag snap
 
