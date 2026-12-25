@@ -37,6 +37,7 @@ pub struct VolumeFader {
     height: Pixels,
     dragging: bool,
     track_bounds: Option<Bounds<Pixels>>,
+    focus_handle: FocusHandle,
     input: Entity<InputState>,
     _input_subscription: Subscription,
 }
@@ -64,6 +65,7 @@ impl VolumeFader {
             height: px(DEFAULT_HEIGHT),
             dragging: false,
             track_bounds: None,
+            focus_handle: cx.focus_handle().tab_stop(true),
             input,
             _input_subscription: input_subscription,
         }
@@ -128,6 +130,7 @@ impl VolumeFader {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.focus_handle.focus(window, cx);
         self.dragging = true;
         self.apply_pointer(event.position, false, window, cx);
     }
@@ -196,7 +199,7 @@ impl VolumeFader {
     }
 
     fn sync_input(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.input.read(cx).focus_handle(cx).is_focused(window) {
+        if !self.dragging && self.input.read(cx).focus_handle(cx).is_focused(window) {
             return;
         }
         self.write_input(window, cx);
@@ -243,6 +246,7 @@ impl Render for VolumeFader {
                     .child(
                         div()
                             .id(SharedString::from(format!("{}-track", self.id)))
+                            .track_focus(&self.focus_handle)
                             .relative()
                             .w(px(TRACK_HIT_WIDTH))
                             .h(track_h)
