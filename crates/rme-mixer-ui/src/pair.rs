@@ -119,7 +119,21 @@ impl VolumePair {
     }
 
     pub fn set_stereo(&mut self, stereo: bool, window: &mut Window, cx: &mut Context<Self>) {
-        self.volume.set_stereo(stereo);
+        if stereo {
+            if !self.volume.stereo {
+                self.volume.link_from_louder();
+            }
+        } else if self.volume.stereo {
+            let balance = self.balance.read(cx).value();
+            let (left, right) = crate::stereo::apply_balance_split(
+                self.volume.scale,
+                self.volume.left_db(),
+                balance,
+            );
+            self.volume.set_stereo(false);
+            self.volume.set_left(left);
+            self.volume.set_right(right);
+        }
         self.sync_faders(window, cx);
         cx.emit(VolumePairEvent::Changed(self.volume));
         cx.notify();

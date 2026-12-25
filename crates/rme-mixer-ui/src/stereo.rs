@@ -10,8 +10,8 @@ pub enum ChannelSide {
 
 /// One linked fader in stereo, two independent faders in mono.
 ///
-/// Linking copies left onto right. Unlinking keeps the current left and right
-/// values so a split pair starts matched.
+/// Linking copies left onto right. Unlinking applies stereo balance so the
+/// quieter side drops and the louder side stays at the stereo level.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct StereoVolume {
     pub scale: VolumeScale,
@@ -88,6 +88,56 @@ impl StereoVolume {
             self.right_db = self.left_db;
         }
     }
+
+    /// Restore a stereo pair from the louder mono side, then link.
+    pub fn link_from_louder(&mut self) {
+        let louder = louder_db(self.left_db, self.right_db);
+        self.left_db = louder;
+        self.right_db = louder;
+        self.stereo = true;
+    }
+}
+
+/// Linear-gain stereo balance. The louder side stays at `stereo_db`.
+///
+/// Center leaves both sides equal. Fully left mutes the right side (`-inf`).
+/// Fully right mutes the left side. Gain on the attenuated side is
+/// `(100 - |balance|) / 100`.
+pub fn apply_balance_split(scale: VolumeScale, stereo_db: f32, balance: i16) -> (f32, f32) {
+    let balance = balance.clamp(-100, 100);
+    let (gain_l, gain_r) = if balance < 0 {
+        (1.0, (100 + balance) as f32 / 100.0)
+    } else if balance > 0 {
+        ((100 - balance) as f32 / 100.0, 1.0)
+    } else {
+        (1.0, 1.0)
+    };
+    (
+        attenuate_db(scale, stereo_db, gain_l),
+        attenuate_db(scale, stereo_db, gain_r),
+    )
+}
+
+fn attenuate_db(scale: VolumeScale, db: f32, gain: f32) -> f32 {
+    if gain <= 0.0 || scale.is_neg_inf(db) {
+        f32::NEG_INFINITY
+    } else {
+        scale.normalize(scale.thumb_db(db) + 20.0 * gain.log10())
+    }
+}
+
+fn louder_db(left: f32, right: f32) -> f32 {
+    let left_inf = left.is_infinite() && left.is_sign_negative();
+    let right_inf = right.is_infinite() && right.is_sign_negative();
+    if left_inf {
+        right
+    } else if right_inf {
+        left
+    } else if left >= right {
+        left
+    } else {
+        right
+    }
 }
 
 #[cfg(test)]
@@ -129,5 +179,25 @@ mod tests {
         assert!(v.stereo);
         assert!((v.left_db() + 2.0).abs() < 1e-5);
         assert!((v.right_db() + 2.0).abs() < 1e-5);
+    }
+
+    #[test]
+    fn balance_split_center_and_extremes() {
+        let scale = VolumeScale::mixer();
+        let (l, r) = apply_balance_split(scale, 0.0, 0);
+        assert!((l - 0.0).abs() < 1e-5);
+        assert!((r - 0.0).abs() < 1e-5);
+
+        let (l, r) = apply_balance_split(scale, 0.0, -100);
+        assert!((l - 0.0).abs() < 1e-5);
+        assert!(r.is_infinite());
+
+        let (l, r) = apply_balance_split(scale, 0.0, 100);
+        assert!(l.is_infinite());
+        assert!((r - 0.0).abs() < 1e-5);
+
+        let (l, r) = apply_balance_split(scale, 0.0, -50);
+        assert!((l - 0.0).abs() < 1e-5);
+        assert!((r + 6.0).abs() < 0.15);
     }
 }
