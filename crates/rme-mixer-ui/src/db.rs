@@ -94,6 +94,36 @@ impl VolumeScale {
             format!("{:+.1} dB", self.thumb_db(db))
         }
     }
+
+    /// Compact text for the fader's numeric box.
+    pub fn format_box(self, db: f32) -> String {
+        if self.is_neg_inf(db) {
+            "-inf".to_string()
+        } else {
+            format!("{:.1}", self.thumb_db(db))
+        }
+    }
+
+    /// Parse a typed fader value. Accepts `-inf`, optional `dB`, and plain numbers.
+    pub fn parse_box(self, text: &str) -> Option<f32> {
+        let trimmed = text.trim();
+        if trimmed.is_empty() {
+            return None;
+        }
+        let lower = trimmed.to_ascii_lowercase();
+        let numeric = lower
+            .strip_suffix("db")
+            .map(str::trim)
+            .unwrap_or(lower.as_str());
+        if matches!(numeric, "-inf" | "-infinity" | "inf" | "+inf" | "infinity") {
+            return Some(if numeric.starts_with('-') {
+                f32::NEG_INFINITY
+            } else {
+                self.max_db
+            });
+        }
+        numeric.parse::<f32>().ok().map(|db| self.normalize(db))
+    }
 }
 
 #[cfg(test)]
@@ -127,6 +157,20 @@ mod tests {
         assert!((s.normalize(12.0) - 6.0).abs() < 1e-5);
         assert_eq!(s.format(0.0), "+0.0 dB");
         assert_eq!(s.format(-12.3), "-12.3 dB");
+        assert_eq!(s.format_box(0.0), "0.0");
+        assert_eq!(s.format_box(f32::NEG_INFINITY), "-inf");
+    }
+
+    #[test]
+    fn parse_box_accepts_numbers_and_inf() {
+        let s = VolumeScale::mixer();
+        assert!((s.parse_box("-12.3").unwrap() + 12.3).abs() < 1e-5);
+        assert!((s.parse_box("+0.0 dB").unwrap() - 0.0).abs() < 1e-5);
+        assert!(s.parse_box("-inf").unwrap().is_infinite());
+        assert!(s.parse_box("-65").unwrap().is_infinite());
+        assert!((s.parse_box("12").unwrap() - 6.0).abs() < 1e-5);
+        assert!(s.parse_box("").is_none());
+        assert!(s.parse_box("-").is_none());
     }
 
     #[test]

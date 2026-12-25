@@ -14,12 +14,13 @@ struct UiTest {
 }
 
 impl UiTest {
-    fn new(cx: &mut Context<Self>) -> Self {
+    fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let mix_stereo = cx.new(|cx| {
             VolumePair::new(
                 "mix-stereo",
                 "Mix send 1/2",
                 rme_mixer_ui::StereoVolume::new(VolumeScale::mixer(), true, 0.0, 0.0),
+                window,
                 cx,
             )
         });
@@ -28,6 +29,7 @@ impl UiTest {
                 "mix-mono",
                 "Mix send 3/4",
                 rme_mixer_ui::StereoVolume::new(VolumeScale::mixer(), false, -6.0, -12.0),
+                window,
                 cx,
             )
         });
@@ -41,6 +43,7 @@ impl UiTest {
                     f32::NEG_INFINITY,
                     f32::NEG_INFINITY,
                 ),
+                window,
                 cx,
             )
         });
@@ -69,7 +72,7 @@ impl UiTest {
             mix_stereo,
             mix_mono,
             output,
-            status: "Drag a fader. Stereo keeps L/R together; turn Stereo off to split.".into(),
+            status: "Drag a fader or type in the box. Stereo keeps L/R together; turn Stereo off to split.".into(),
             _subscriptions: subscriptions,
         }
     }
@@ -125,7 +128,7 @@ fn main() {
                 ..Default::default()
             },
             cx,
-            |_, cx| cx.new(UiTest::new),
+            |window, cx| cx.new(|cx| UiTest::new(window, cx)),
         )
         .detach_and_log_err(cx);
     });
