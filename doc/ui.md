@@ -256,8 +256,12 @@ Clicking a strip selects it. Mute dims the strip. Solo is UI-only.
 Settings, EQ, and D are exclusive on that strip. Opening one closes the
 others on the same strip. Clicking the active button closes the enclosed
 panel. The panel sits immediately to the right of the strip. The EQ panel
-holds Low Cut enable, slope, and frequency, plus stub EQ enable, plot, and
-band labels. Dynamics is still a stub. Playback has no EQ or D buttons.
+matches GTK oscmix: EQ enable, plot, and bands 1/2/3 with type, gain,
+frequency, and Q, plus Low Cut enable, slope, and frequency. Band gain
+reuses `VolumeFader` on −20…+20 dB. Band 1 types are Peak, Low Shelf,
+High Pass, and Low Pass. Band 2 is Peak. Band 3 types are Peak, High
+Shelf, Low Pass, and High Pass. Frequency is 20…20000 Hz. Q is 0.4…9.9.
+Dynamics is still a stub. Playback has no EQ or D buttons.
 
 The Settings panel holds local fake state. It does not talk to the card.
 Every strip uses one fixed size: 116 px wide and 360 px tall. Stereo and
@@ -275,6 +279,7 @@ dB fields reuse `VolumeFader`:
 - Input gain: Mic/Line 0…75 dB, Inst/Line and Analog 0…24 dB
 - FX Send on inputs and playback, FX Return on outputs: mixer scale
 - Volume cal on Analog and Phones outputs: −6…+6 dB
+- EQ band gain: −20…+20 dB
 
 M/S Proc. and Phase R appear only while the strip is stereo. 48V has the
 tooltip `Phantom power`. Autoset has the tooltip `Automatically set the
@@ -292,4 +297,4 @@ input gain`.
 | Output digital | FX Return, Phase L/R |
 
 Low Cut lives in the EQ panel on Input and Output. It has enable, slope
-6/12/18/24 dB/o, and frequency 20…500 Hz. Playback has no Low Cut.
+6/12/18/24 dB/o, and frequency 20…500 Hz. Playback has no EQ or Low Cut.

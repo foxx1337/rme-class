@@ -168,7 +168,7 @@ impl StripChrome {
             cx.new(|cx| SettingsPanel::new(format!("{id}-settings"), category, pair, window, cx));
         let eq = category
             .has_eq_dyn()
-            .then(|| cx.new(|_| EqPanel::new(format!("{id}-eq"), category)));
+            .then(|| cx.new(|cx| EqPanel::new(format!("{id}-eq"), category, window, cx)));
         Self {
             settings,
             eq,
@@ -575,7 +575,11 @@ impl ChannelStrip {
                 .border_1()
                 .border_color(theme.border)
                 .bg(theme.background)
-                .min_w(px(180.))
+                .min_w(if kind == PopoutKind::Eq {
+                    px(280.)
+                } else {
+                    px(180.)
+                })
                 .h(STRIP_HEIGHT)
                 .overflow_y_scroll()
                 .child(
