@@ -14,8 +14,8 @@ use crate::strip::StripCategory;
 const LOWCUT_SLOPES: [&str; 4] = ["6 dB/o", "12 dB/o", "18 dB/o", "24 dB/o"];
 const BAND1_TYPES: [&str; 4] = ["Peak", "Low Shelf", "High Pass", "Low Pass"];
 const BAND3_TYPES: [&str; 4] = ["Peak", "High Shelf", "Low Pass", "High Pass"];
-const EQ_FADER_HEIGHT: Pixels = px(72.);
-const PLOT_HEIGHT: Pixels = px(100.);
+const EQ_FADER_HEIGHT: Pixels = px(56.);
+const PLOT_HEIGHT: Pixels = px(56.);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum FilterType {
@@ -144,16 +144,19 @@ impl EqPanel {
                 VolumeFader::new(format!("{id}-g1"), "1", 0.0, window, cx)
                     .scale(gain_scale())
                     .height(EQ_FADER_HEIGHT)
+                    .marks(&[0.0])
             }),
             cx.new(|cx| {
                 VolumeFader::new(format!("{id}-g2"), "2", 0.0, window, cx)
                     .scale(gain_scale())
                     .height(EQ_FADER_HEIGHT)
+                    .marks(&[0.0])
             }),
             cx.new(|cx| {
                 VolumeFader::new(format!("{id}-g3"), "3", 0.0, window, cx)
                     .scale(gain_scale())
                     .height(EQ_FADER_HEIGHT)
+                    .marks(&[0.0])
             }),
         ];
         let subscriptions = gains
@@ -224,15 +227,17 @@ impl Render for EqPanel {
         let curve = theme.blue;
         let plot_bg = theme.muted;
 
-        let mut body = div().flex().flex_col().gap_2().child(
-            Switch::new(SharedString::from(format!("{id}-eq")))
-                .small()
-                .label("EQ")
-                .checked(self.eq)
-                .on_change(cx.listener(|this, checked, _, cx| {
-                    this.eq = *checked;
-                    cx.notify();
-                })),
+        let mut body = div().flex().flex_col().gap_1().child(
+            div().flex().items_center().justify_between().child(
+                Switch::new(SharedString::from(format!("{id}-eq")))
+                    .small()
+                    .label("EQ")
+                    .checked(self.eq)
+                    .on_change(cx.listener(|this, checked, _, cx| {
+                        this.eq = *checked;
+                        cx.notify();
+                    })),
+            ),
         );
 
         body = body.child(

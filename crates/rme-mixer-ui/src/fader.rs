@@ -53,6 +53,7 @@ pub struct VolumeFader {
     height: Pixels,
     box_below: bool,
     hide_box: bool,
+    marks_db: Vec<f32>,
     dragging: bool,
     track_bounds: Option<Bounds<Pixels>>,
     focus_handle: FocusHandle,
@@ -83,6 +84,7 @@ impl VolumeFader {
             height: px(DEFAULT_HEIGHT),
             box_below: false,
             hide_box: false,
+            marks_db: FADER_MARKS_DB.to_vec(),
             dragging: false,
             track_bounds: None,
             focus_handle: cx.focus_handle().tab_stop(true),
@@ -111,6 +113,12 @@ impl VolumeFader {
     /// Draw only the slider. The strip places the numeric box itself.
     pub fn hide_box(mut self) -> Self {
         self.hide_box = true;
+        self
+    }
+
+    /// Replace the tick marks drawn on the track.
+    pub fn marks(mut self, marks_db: &[f32]) -> Self {
+        self.marks_db = marks_db.to_vec();
         self
     }
 
@@ -408,7 +416,8 @@ impl Render for VolumeFader {
         let track_h = self.height;
         let fill_h = px((f32::from(track_h) - THUMB_HEIGHT) * fraction + THUMB_HEIGHT / 2.0);
         let thumb_bottom = px((f32::from(track_h) - THUMB_HEIGHT) * fraction);
-        let mark_bottoms: Vec<Pixels> = FADER_MARKS_DB
+        let mark_bottoms: Vec<Pixels> = self
+            .marks_db
             .iter()
             .map(|db| px((f32::from(track_h) - 1.0) * self.scale.fraction(*db)))
             .collect();

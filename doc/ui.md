@@ -110,7 +110,8 @@ focuses it.
 ## Markers
 
 Each vertical fader draws ticks at 0, −6, −12, and −40 dB. The ticks use the
-theme `ring` token, the same color as the control focus indicator.
+theme `ring` token, the same color as the control focus indicator. EQ band
+gain faders draw only the 0 dB tick.
 
 ## Drag snap
 
@@ -257,8 +258,11 @@ Settings, EQ, and D are exclusive on that strip. Opening one closes the
 others on the same strip. Clicking the active button closes the enclosed
 panel. The panel sits immediately to the right of the strip. The EQ panel
 matches GTK oscmix: EQ enable, plot, and bands 1/2/3 with type, gain,
-frequency, and Q, plus Low Cut enable, slope, and frequency. Band gain
-reuses `VolumeFader` on −20…+20 dB. Band 1 types are Peak, Low Shelf,
+frequency, and Q, plus Low Cut enable, slope, and frequency. The EQ
+toggle sits on the title line and uses `EQ` as its label. The panel does
+not repeat the category name. The plot is short so the band and Low Cut
+controls fit. Band gain reuses `VolumeFader` on −20…+20 dB. Band 1 types
+are Peak, Low Shelf,
 High Pass, and Low Pass. Band 2 is Peak. Band 3 types are Peak, High
 Shelf, Low Pass, and High Pass. Frequency is 20…20000 Hz. Q is 0.4…9.9.
 Dynamics is still a stub. Playback has no EQ or D buttons.

@@ -582,18 +582,20 @@ impl ChannelStrip {
                 })
                 .h(STRIP_HEIGHT)
                 .overflow_y_scroll()
-                .child(
-                    div()
-                        .text_sm()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(kind.title()),
-                )
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(theme.muted_foreground)
-                        .child(category.label()),
-                );
+                .when(kind != PopoutKind::Eq, |this| {
+                    this.child(
+                        div()
+                            .text_sm()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(kind.title()),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(theme.muted_foreground)
+                            .child(category.label()),
+                    )
+                });
             if kind == PopoutKind::Settings {
                 body = body.child(settings);
             } else if kind == PopoutKind::Eq {
