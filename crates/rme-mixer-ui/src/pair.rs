@@ -20,11 +20,51 @@ pub enum VolumePairEvent {
     Balance(i16),
 }
 
+/// Combine two channel names into a stereo pair label.
+///
+/// `"Analog 5"` and `"Analog 6"` become `"Analog 5/6"`. Names that share a
+/// trailing ` L` / ` R` become `"SPDIF"`. Otherwise the two names are joined
+/// with `/`.
+pub fn stereo_pair_name(left: &str, right: &str) -> String {
+    if let (Some((left_prefix, left_num)), Some((right_prefix, right_num))) =
+        (split_trailing_number(left), split_trailing_number(right))
+    {
+        if left_prefix == right_prefix {
+            return format!("{left_prefix}{left_num}/{right_num}");
+        }
+    }
+    if let (Some(left_prefix), Some(right_prefix)) =
+        (left.strip_suffix(" L"), right.strip_suffix(" R"))
+    {
+        if left_prefix == right_prefix && !left_prefix.is_empty() {
+            return left_prefix.to_string();
+        }
+    }
+    format!("{left}/{right}")
+}
+
+fn split_trailing_number(name: &str) -> Option<(&str, &str)> {
+    let digit_at = name
+        .char_indices()
+        .rev()
+        .take_while(|(_, ch)| ch.is_ascii_digit())
+        .last()
+        .map(|(i, _)| i)?;
+    if digit_at == 0 {
+        return None;
+    }
+    Some((&name[..digit_at], &name[digit_at..]))
+}
+
 /// Reusable volume control: stereo shows meters, balance, and one linked fader.
 /// Mono splits into two separate strip cards with no pan.
+///
+/// Strip titles come from the two channel names. Stereo shows
+/// [`stereo_pair_name`]; split shows each channel name.
 pub struct VolumePair {
     id: SharedString,
-    title: SharedString,
+    left_name: SharedString,
+    right_name: SharedString,
     volume: StereoVolume,
     peak_l: f32,
     peak_r: f32,
@@ -40,26 +80,28 @@ impl EventEmitter<VolumePairEvent> for VolumePair {}
 impl VolumePair {
     pub fn new(
         id: impl Into<SharedString>,
-        title: impl Into<SharedString>,
+        left_name: impl Into<SharedString>,
+        right_name: impl Into<SharedString>,
         volume: StereoVolume,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         let id = id.into();
-        let title = title.into();
+        let left_name = left_name.into();
+        let right_name = right_name.into();
         let scale = volume.scale;
         let linked = cx.new(|cx| {
-            VolumeFader::new(format!("{id}-linked"), "L/R", volume.left_db(), window, cx)
+            VolumeFader::new(format!("{id}-linked"), "", volume.left_db(), window, cx)
                 .scale(scale)
                 .height(FADER_HEIGHT)
         });
         let left = cx.new(|cx| {
-            VolumeFader::new(format!("{id}-left"), "L", volume.left_db(), window, cx)
+            VolumeFader::new(format!("{id}-left"), "", volume.left_db(), window, cx)
                 .scale(scale)
                 .height(FADER_HEIGHT)
         });
         let right = cx.new(|cx| {
-            VolumeFader::new(format!("{id}-right"), "R", volume.right_db(), window, cx)
+            VolumeFader::new(format!("{id}-right"), "", volume.right_db(), window, cx)
                 .scale(scale)
                 .height(FADER_HEIGHT)
         });
@@ -96,7 +138,8 @@ impl VolumePair {
 
         Self {
             id,
-            title,
+            left_name,
+            right_name,
             volume,
             peak_l: f32::NEG_INFINITY,
             peak_r: f32::NEG_INFINITY,
@@ -190,44 +233,43 @@ impl VolumePair {
             .bg(theme.background)
             .child(child)
     }
+
+    fn strip_title(theme: &gpui_kit::component::Theme, title: SharedString) -> impl IntoElement {
+        div()
+            .text_sm()
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(theme.foreground)
+            .child(title)
+    }
+
+    fn stereo_switch(&self, stereo: bool, cx: &mut Context<Self>) -> impl IntoElement {
+        let switch_id = SharedString::from(format!("{}-stereo", self.id));
+        Switch::new(switch_id)
+            .small()
+            .label("Stereo")
+            .checked(stereo)
+            .on_change(cx.listener(|this, checked, window, cx| {
+                this.set_stereo(*checked, window, cx);
+            }))
+    }
 }
 
 impl Render for VolumePair {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
         let stereo = self.volume.stereo;
-        let switch_id = SharedString::from(format!("{}-stereo", self.id));
         let meter_h = FADER_HEIGHT;
 
-        let header = div()
-            .flex()
-            .flex_col()
-            .gap_1()
-            .child(
-                div()
-                    .text_sm()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(theme.foreground)
-                    .child(self.title.clone()),
-            )
-            .child(
-                Switch::new(switch_id)
-                    .small()
-                    .label("Stereo")
-                    .checked(stereo)
-                    .on_change(cx.listener(|this, checked, window, cx| {
-                        this.set_stereo(*checked, window, cx);
-                    })),
-            );
-
         if stereo {
+            let title = SharedString::from(stereo_pair_name(&self.left_name, &self.right_name));
             Self::strip_card(
                 &theme,
                 div()
                     .flex()
                     .flex_col()
                     .gap_1()
-                    .child(header)
+                    .child(Self::strip_title(&theme, title))
+                    .child(self.stereo_switch(stereo, cx))
                     .child(self.balance.clone())
                     .child(
                         div()
@@ -251,7 +293,7 @@ impl Render for VolumePair {
                 .flex()
                 .flex_col()
                 .gap_1()
-                .child(header)
+                .child(self.stereo_switch(stereo, cx))
                 .child(
                     div()
                         .flex()
@@ -260,25 +302,45 @@ impl Render for VolumePair {
                             &theme,
                             div()
                                 .flex()
-                                .items_end()
+                                .flex_col()
                                 .gap_1()
+                                .child(Self::strip_title(&theme, self.left_name.clone()))
                                 .child(
-                                    LevelMeter::new(format!("{}-meter-l", self.id), self.peak_l)
-                                        .height(meter_h),
-                                )
-                                .child(self.left.clone()),
+                                    div()
+                                        .flex()
+                                        .items_end()
+                                        .gap_1()
+                                        .child(
+                                            LevelMeter::new(
+                                                format!("{}-meter-l", self.id),
+                                                self.peak_l,
+                                            )
+                                            .height(meter_h),
+                                        )
+                                        .child(self.left.clone()),
+                                ),
                         ))
                         .child(Self::strip_card(
                             &theme,
                             div()
                                 .flex()
-                                .items_end()
+                                .flex_col()
                                 .gap_1()
+                                .child(Self::strip_title(&theme, self.right_name.clone()))
                                 .child(
-                                    LevelMeter::new(format!("{}-meter-r", self.id), self.peak_r)
-                                        .height(meter_h),
-                                )
-                                .child(self.right.clone()),
+                                    div()
+                                        .flex()
+                                        .items_end()
+                                        .gap_1()
+                                        .child(
+                                            LevelMeter::new(
+                                                format!("{}-meter-r", self.id),
+                                                self.peak_r,
+                                            )
+                                            .height(meter_h),
+                                        )
+                                        .child(self.right.clone()),
+                                ),
                         )),
                 )
                 .into_any_element()
@@ -289,7 +351,8 @@ impl Render for VolumePair {
 /// Convenience constructor using mixer defaults.
 pub fn mixer_pair(
     id: impl Into<SharedString>,
-    title: impl Into<SharedString>,
+    left_name: impl Into<SharedString>,
+    right_name: impl Into<SharedString>,
     stereo: bool,
     left_db: f32,
     right_db: f32,
@@ -298,9 +361,29 @@ pub fn mixer_pair(
 ) -> VolumePair {
     VolumePair::new(
         id,
-        title,
+        left_name,
+        right_name,
         StereoVolume::new(VolumeScale::mixer(), stereo, left_db, right_db),
         window,
         cx,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::stereo_pair_name;
+
+    #[test]
+    fn stereo_name_joins_numbered_channels() {
+        assert_eq!(stereo_pair_name("Analog 5", "Analog 6"), "Analog 5/6");
+        assert_eq!(stereo_pair_name("Phones 7", "Phones 8"), "Phones 7/8");
+        assert_eq!(stereo_pair_name("Mic/Line 1", "Mic/Line 2"), "Mic/Line 1/2");
+    }
+
+    #[test]
+    fn stereo_name_joins_lr_suffix_and_fallback() {
+        assert_eq!(stereo_pair_name("SPDIF L", "SPDIF R"), "SPDIF");
+        assert_eq!(stereo_pair_name("AES L", "AES R"), "AES");
+        assert_eq!(stereo_pair_name("Main", "Cue"), "Main/Cue");
+    }
 }

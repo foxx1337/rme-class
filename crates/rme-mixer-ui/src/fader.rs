@@ -287,12 +287,14 @@ impl Render for VolumeFader {
             .flex_col()
             .items_center()
             .gap_1()
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(theme.muted_foreground)
-                    .child(self.label.clone()),
-            )
+            .when(!self.label.is_empty(), |this| {
+                this.child(
+                    div()
+                        .text_xs()
+                        .text_color(theme.muted_foreground)
+                        .child(self.label.clone()),
+                )
+            })
             .child(
                 div()
                     .id(SharedString::from(format!("{}-wheel", self.id)))

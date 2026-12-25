@@ -22,8 +22,9 @@ impl UiTest {
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let mix_stereo = cx.new(|cx| {
             VolumePair::new(
-                "mix-stereo",
-                "Mix send 1/2",
+                "analog-56",
+                "Analog 5",
+                "Analog 6",
                 rme_mixer_ui::StereoVolume::new(VolumeScale::mixer(), true, 0.0, 0.0),
                 window,
                 cx,
@@ -31,8 +32,9 @@ impl UiTest {
         });
         let mix_mono = cx.new(|cx| {
             VolumePair::new(
-                "mix-mono",
-                "Mix send 3/4",
+                "analog-78",
+                "Analog 7",
+                "Analog 8",
                 rme_mixer_ui::StereoVolume::new(VolumeScale::mixer(), false, -6.0, -12.0),
                 window,
                 cx,
@@ -40,8 +42,9 @@ impl UiTest {
         });
         let output = cx.new(|cx| {
             VolumePair::new(
-                "output",
-                "Output 1/2",
+                "phones-78",
+                "Phones 7",
+                "Phones 8",
                 rme_mixer_ui::StereoVolume::new(
                     VolumeScale::mixer(),
                     true,
@@ -63,7 +66,7 @@ impl UiTest {
                                 format!("stereo  {}", volume.scale.format(volume.left_db())).into()
                             } else {
                                 format!(
-                                    "mono  L {}   R {}",
+                                    "mono  {}   {}",
                                     volume.scale.format(volume.left_db()),
                                     volume.scale.format(volume.right_db())
                                 )
@@ -99,7 +102,7 @@ impl UiTest {
             mix_stereo,
             mix_mono,
             output,
-            status: "Drag a fader or type in the box. Stereo keeps L/R together; turn Stereo off to split.".into(),
+            status: "Drag a fader or type in the box. Stereo shows the pair name; turn Stereo off to split into the two channel names.".into(),
             tick: 0.0,
             _subscriptions: subscriptions,
             _meter_task: meter_task,
@@ -163,7 +166,7 @@ impl Render for UiTest {
             .child(Label::new("ui-test — volume controls"))
             .child(
                 Label::new(format!(
-                    "Range {:+.1} … {:+.1} dB, step {:.1} dB, floor −{:.0} dB reads as -inf. Linking copies left onto right.",
+                    "Range {:+.1} … {:+.1} dB, step {:.1} dB, floor −{:.0} dB reads as -inf. Analog 5 and Analog 6 join as Analog 5/6.",
                     scale.min_db, scale.max_db, scale.step_db, -scale.neg_inf_db
                 ))
                 .text_color(theme.muted_foreground),
