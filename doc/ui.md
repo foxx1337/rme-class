@@ -169,8 +169,7 @@ Mono strips are independent. They have no balance control.
 `BalanceControl` is stereo-only. Range is −100…100, default 0, step 1. The
 readout is `Lnn`, `C`, or `Rnn`. A center mark sits at 0. The label and
 readout use a 12 px line, and the slider hit area is 12 px tall. The
-balance track is 68 px wide so a stereo strip stays as narrow as a mono
-strip.
+balance track is 88 px wide, using the room inside the fixed strip width.
 
 Balance does not move the stereo fader. It is applied when the pair is split,
 and restored when the pair is joined.
