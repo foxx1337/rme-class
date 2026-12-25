@@ -169,6 +169,24 @@ impl VolumeFader {
         cx.stop_propagation();
     }
 
+    fn on_scroll(&mut self, event: &ScrollEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let delta = event.delta.pixel_delta(px(20.));
+        // Linux turns Shift+wheel into a horizontal scroll.
+        let axis = if delta.y != px(0.) { delta.y } else { delta.x };
+        if axis == px(0.) {
+            return;
+        }
+        let steps = if event.modifiers.shift {
+            PAGE_STEPS
+        } else {
+            1.0
+        };
+        let signed = if axis > px(0.) { steps } else { -steps };
+        let next = self.scale.step_by(self.value_db, signed);
+        self.apply_key_value(next, window, cx);
+        cx.stop_propagation();
+    }
+
     fn apply_key_value(&mut self, db: f32, window: &mut Window, cx: &mut Context<Self>) {
         let changed = self.scale.thumb_db(db) != self.scale.thumb_db(self.value_db)
             || self.scale.is_neg_inf(db) != self.scale.is_neg_inf(self.value_db);
@@ -272,9 +290,11 @@ impl Render for VolumeFader {
             )
             .child(
                 div()
+                    .id(SharedString::from(format!("{}-wheel", self.id)))
                     .flex()
                     .items_start()
                     .gap_1()
+                    .on_scroll(cx.listener(Self::on_scroll))
                     .child(
                         div()
                             .id(SharedString::from(format!("{}-track", self.id)))
