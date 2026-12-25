@@ -8,6 +8,7 @@ use gpui_kit::component::Sizable as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
+use crate::balance::BALANCE_HEIGHT;
 use crate::db::VolumeScale;
 use crate::meter::LevelMeter;
 use crate::pair::{stereo_pair_name, VolumePair, FADER_HEIGHT};
@@ -16,7 +17,7 @@ use crate::stereo::StereoVolume;
 
 /// Shared strip height: tallest Settings panel (Input Inst/Line, stereo).
 const STRIP_HEIGHT: Pixels = px(430.);
-const BALANCE_SLOT: Pixels = px(62.);
+const BALANCE_SLOT: Pixels = px(BALANCE_HEIGHT);
 
 /// UCX II strip category. Flags follow `rme-ucxii` channel tables.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

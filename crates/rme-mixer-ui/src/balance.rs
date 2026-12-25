@@ -6,8 +6,13 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 const TRACK_WIDTH: f32 = 120.0;
-const TRACK_HEIGHT: f32 = 8.0;
-const THUMB_SIZE: f32 = 12.0;
+const TRACK_HEIGHT: f32 = 4.0;
+const THUMB_SIZE: f32 = 8.0;
+const TRACK_HIT_HEIGHT: f32 = 12.0;
+const LABEL_LINE_HEIGHT: f32 = 12.0;
+/// Label, track, readout, and the two 4 px gaps between them.
+pub(crate) const BALANCE_HEIGHT: f32 =
+    LABEL_LINE_HEIGHT + 4.0 + TRACK_HIT_HEIGHT + 4.0 + LABEL_LINE_HEIGHT;
 const BALANCE_MIN: i16 = -100;
 const BALANCE_MAX: i16 = 100;
 const WHEEL_STEP: i16 = 1;
@@ -149,6 +154,7 @@ impl Render for BalanceControl {
             .child(
                 div()
                     .text_xs()
+                    .line_height(px(LABEL_LINE_HEIGHT))
                     .text_color(theme.muted_foreground)
                     .child("Balance"),
             )
@@ -158,7 +164,7 @@ impl Render for BalanceControl {
                     .track_focus(&self.focus_handle)
                     .relative()
                     .w(px(TRACK_WIDTH))
-                    .h(px(THUMB_SIZE + 4.0))
+                    .h(px(TRACK_HIT_HEIGHT))
                     .cursor_pointer()
                     .when(focused, |this| {
                         this.rounded_md()
@@ -179,7 +185,7 @@ impl Render for BalanceControl {
                         div()
                             .absolute()
                             .left_0()
-                            .top(px((THUMB_SIZE + 4.0 - TRACK_HEIGHT) / 2.0))
+                            .top(px((TRACK_HIT_HEIGHT - TRACK_HEIGHT) / 2.0))
                             .w_full()
                             .h(px(TRACK_HEIGHT))
                             .rounded_full()
@@ -189,16 +195,16 @@ impl Render for BalanceControl {
                         div()
                             .absolute()
                             .left(px(TRACK_WIDTH / 2.0))
-                            .top(px(1.0))
+                            .top(px((TRACK_HIT_HEIGHT - THUMB_SIZE) / 2.0))
                             .w(px(1.0))
-                            .h(px(THUMB_SIZE + 2.0))
+                            .h(px(THUMB_SIZE))
                             .bg(theme.muted_foreground),
                     )
                     .child(
                         div()
                             .absolute()
                             .left(thumb_left)
-                            .top(px(2.0))
+                            .top(px((TRACK_HIT_HEIGHT - THUMB_SIZE) / 2.0))
                             .w(px(THUMB_SIZE))
                             .h(px(THUMB_SIZE))
                             .rounded_full()
@@ -211,7 +217,13 @@ impl Render for BalanceControl {
                             }),
                     ),
             )
-            .child(div().text_xs().text_color(theme.foreground).child(readout))
+            .child(
+                div()
+                    .text_xs()
+                    .line_height(px(LABEL_LINE_HEIGHT))
+                    .text_color(theme.foreground)
+                    .child(readout),
+            )
     }
 }
 
