@@ -1,0 +1,211 @@
+# Mixer UI controls
+
+This note records the current behavior of the reusable gpui-kit controls in
+`crates/rme-mixer-ui`. Review them with:
+
+```
+cargo run -p rme-mixer-ui --bin ui-test
+```
+
+The full mixer window is a later step. `ui-test` feeds fake fader values and
+fake meter peaks. It does not talk to the UCX II crate.
+
+## Fader range
+
+`VolumeScale::mixer()` in `crates/rme-mixer-ui/src/db.rs` matches the UCX II
+mix-send and output-volume scale:
+
+| Limit | Value |
+| --- | --- |
+| Bottom / floor | −65.0 dB, stored and shown as `-inf` |
+| Top | +6.0 dB |
+| Step | 0.1 dB |
+| Unity | 0.0 dB |
+
+The track is linear in dB. `-inf` sits at the bottom. Values at or below
+−65.0 dB collapse to `-inf`. Values above +6.0 dB clamp to +6.0 dB.
+
+`VolumeFader` in `fader.rs` is the single vertical control: track, thumb, and
+a numeric box to the right of the track. Default travel is 220 px.
+
+## Numeric box
+
+The box and the fader stay linked.
+
+- The box shows one decimal place, or `-inf` at the floor (`format_box`).
+- Typing updates the fader on each change when the text parses.
+- Enter or blur commits the value and rewrites the box from the stored dB.
+- Accepted text: a number, an optional `dB` suffix, `-inf` / `-infinity`,
+  or `+inf` / `infinity` (the last two become +6.0 dB). Empty or `-` is ignored.
+- Parsed numbers snap to 0.1 dB and clamp to the scale.
+
+While the box has focus, fader motion does not overwrite the typed text unless
+the fader is being dragged. Dragging moves focus to the track so the box stays
+in sync.
+
+## Focus
+
+The fader track is a tab stop. Pointer down on the track focuses it.
+
+A focused track draws a ring from the theme `ring` token at 50% opacity, inset
+inside the track hitbox. The thumb border also uses `ring` while focused.
+
+The balance track is also a tab stop and uses the same `ring` token.
+
+## Keyboard
+
+Keyboard applies only while the control has focus, and only when no modifier
+is held.
+
+Fader (`VolumeFader`):
+
+| Key | Action |
+| --- | --- |
+| Up / Right | +0.1 dB |
+| Down / Left | −0.1 dB |
+| Page Up | +1.0 dB |
+| Page Down | −1.0 dB |
+| Home | 0.0 dB |
+| End | +6.0 dB |
+
+Balance (`BalanceControl`):
+
+| Key | Action |
+| --- | --- |
+| Left / Down | −1 |
+| Right / Up | +1 |
+| Home | center (0) |
+| End | −100 if the current value is left of center, otherwise +100 |
+
+## Wheel
+
+Wheel works over the fader track and its numeric box. It does not snap.
+
+| Gesture | Fader | Balance |
+| --- | --- | --- |
+| Wheel up | +0.1 dB | +1 (toward right) |
+| Wheel down | −0.1 dB | −1 (toward left) |
+| Shift + wheel up | +1.0 dB | +10 |
+| Shift + wheel down | −1.0 dB | −10 |
+
+On Linux, Shift+wheel often arrives as a horizontal scroll. Both controls use
+the vertical delta when it is non-zero, otherwise the horizontal delta.
+
+Balance wheel values clamp to −100…100. Wheel over the balance control also
+focuses it.
+
+## Double-click
+
+- Double-clicking a fader sets 0.0 dB.
+- Double-clicking the balance track sets center (0).
+
+## Markers
+
+Each vertical fader draws ticks at 0, −6, −12, and −40 dB. The ticks use the
+theme `muted_foreground` token.
+
+## Drag snap
+
+Dragging a fader snaps to those marks when the pointer value is within the
+mark’s range. Shift disables snap. The wheel never snaps. `-inf` does not snap.
+
+The range grows linearly from 1 dB at 0 dB to 6 dB at −40 dB:
+
+```
+range(mark) = 1.0 + (|mark| / 40) * 5.0
+```
+
+| Mark | Snap range |
+| --- | --- |
+| 0 dB | 1.00 dB |
+| −6 dB | 1.75 dB |
+| −12 dB | 2.50 dB |
+| −40 dB | 6.00 dB |
+
+If more than one mark is in range, the closer mark wins.
+
+## Stereo split and join
+
+`VolumePair` is one stereo strip or two mono strips.
+
+Stereo shows one linked fader. Moving it writes the same dB to both sides.
+
+Turning Stereo off splits the pair:
+
+1. Read the current balance.
+2. Keep the louder side at the stereo level.
+3. Attenuate the quieter side with linear gain `(100 - |balance|) / 100`.
+4. Fully left (−100) sets the right side to `-inf`. Fully right (+100) sets
+   the left side to `-inf`. Center leaves both sides equal.
+
+The quieter-side dB is `stereo_db + 20 * log10(gain)`, then snapped to the
+0.1 dB scale.
+
+Turning Stereo on joins the pair:
+
+1. Stereo level is the louder of the two mono levels.
+2. Balance is the inverse of the split law, recovered from the level
+   difference.
+3. Equal levels, or both `-inf`, restore center.
+4. One side at `-inf` restores full left or full right.
+
+Example: Analog 7 at −6.0 dB and Analog 8 at −12.0 dB join to stereo −6.0 dB
+with balance L50, because `10^(−6/20) ≈ 0.50`.
+
+Mono strips are independent. They have no balance control.
+
+## Balance
+
+`BalanceControl` is stereo-only. Range is −100…100, default 0, step 1. The
+readout is `Lnn`, `C`, or `Rnn`. A center mark sits at 0.
+
+Balance does not move the stereo fader. It is applied when the pair is split,
+and restored when the pair is joined.
+
+## Channel names
+
+Strip titles come from the two channel names passed into `VolumePair`. L and R
+are not used as channel names.
+
+- Stereo title: `stereo_pair_name(left, right)`.
+- Split titles: the original left and right names.
+
+Name rules:
+
+- Shared prefix plus trailing numbers: `Analog 5` + `Analog 6` → `Analog 5/6`.
+- Shared prefix plus ` L` / ` R`: `SPDIF L` + `SPDIF R` → `SPDIF`.
+- Otherwise: `left/right`.
+
+`ui-test` uses Analog 5/6, Analog 7/8, and Phones 7/8.
+
+## Meters
+
+`LevelMeter` is a vertical peak bar on the same −65…+6 dB span as the fader.
+`-inf` draws empty. Height matches the fader travel (220 px).
+
+Color zones use theme tokens:
+
+| Peak | Token |
+| --- | --- |
+| Below −6 dB | `success` |
+| −6 dB to 0 dB | `warning` |
+| Above 0 dB | `danger` |
+
+The meter track uses `muted`.
+
+Layout:
+
+- Stereo: a left/right `MeterPair` to the left of the linked fader.
+- Mono: one meter to the left of each fader.
+
+`ui-test` drives peaks with a slow sine bounce every 50 ms. Analog 7/8 includes
+a right peak near clip. Phones 7/8 keeps the left peak at `-inf`.
+
+## Themes
+
+`ui-test` has a Light / Dark radio. It calls `Theme::change` and paints from
+`cx.theme()` tokens: `background`, `foreground`, `muted`, `muted_foreground`,
+`border`, `primary`, `blue`, `ring`, `success`, `warning`, and `danger`.
+
+Strip cards use `background` and `border`. Fader fill uses `blue`. Balance
+thumb uses `primary`.
