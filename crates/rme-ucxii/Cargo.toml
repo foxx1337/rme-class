@@ -1,0 +1,12 @@
+[package]
+name = "rme-ucxii"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Fireface UCX II control over USB MIDI SysEx"
+publish = false
+
+[dependencies]
+alsa = "0.9"
+
+[dev-dependencies]

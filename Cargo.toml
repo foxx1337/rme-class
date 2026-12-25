@@ -1,0 +1,23 @@
+[workspace]
+resolver = "2"
+members = [".", "crates/rme-ucxii"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "ISC"
+
+[package]
+name = "rme-class"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "RME class-compliant mixer control (Fireface UCX II first)"
+publish = false
+
+[dependencies]
+rme-ucxii = { path = "crates/rme-ucxii" }
+
+[[bin]]
+name = "rme-class"
+path = "src/main.rs"
