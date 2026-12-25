@@ -1,5 +1,7 @@
 //! Visual review harness for reusable volume / fader controls.
 
+use std::time::Duration;
+
 use gpui_kit::component::label::Label;
 use gpui_kit::component::radio::RadioGroup;
 use gpui_kit::component::{ActiveTheme, Theme, ThemeMode};
@@ -11,7 +13,9 @@ struct UiTest {
     mix_mono: Entity<VolumePair>,
     output: Entity<VolumePair>,
     status: SharedString,
+    tick: f32,
     _subscriptions: Vec<Subscription>,
+    _meter_task: Task<()>,
 }
 
 impl UiTest {
@@ -53,30 +57,72 @@ impl UiTest {
             .into_iter()
             .map(|pair| {
                 cx.subscribe(pair, |this, _, event: &VolumePairEvent, cx| {
-                    let VolumePairEvent::Changed(volume) = event;
-                    this.status = if volume.stereo {
-                        format!("stereo  {}", volume.scale.format(volume.left_db())).into()
-                    } else {
-                        format!(
-                            "mono  L {}   R {}",
-                            volume.scale.format(volume.left_db()),
-                            volume.scale.format(volume.right_db())
-                        )
-                        .into()
-                    };
+                    match event {
+                        VolumePairEvent::Changed(volume) => {
+                            this.status = if volume.stereo {
+                                format!("stereo  {}", volume.scale.format(volume.left_db())).into()
+                            } else {
+                                format!(
+                                    "mono  L {}   R {}",
+                                    volume.scale.format(volume.left_db()),
+                                    volume.scale.format(volume.right_db())
+                                )
+                                .into()
+                            };
+                        }
+                        VolumePairEvent::Balance(value) => {
+                            this.status =
+                                format!("balance  {}", rme_mixer_ui::format_balance(*value)).into();
+                        }
+                    }
                     cx.notify();
                 })
             })
             .collect();
+
+        let meter_task = cx.spawn(async move |this, cx| loop {
+            cx.background_executor()
+                .timer(Duration::from_millis(50))
+                .await;
+            if this
+                .update(cx, |this, cx| {
+                    this.tick += 0.12;
+                    this.push_fake_meters(cx);
+                })
+                .is_err()
+            {
+                break;
+            }
+        });
 
         Self {
             mix_stereo,
             mix_mono,
             output,
             status: "Drag a fader or type in the box. Stereo keeps L/R together; turn Stereo off to split.".into(),
+            tick: 0.0,
             _subscriptions: subscriptions,
+            _meter_task: meter_task,
         }
     }
+
+    fn push_fake_meters(&mut self, cx: &mut Context<Self>) {
+        let t = self.tick;
+        self.mix_stereo.update(cx, |pair, cx| {
+            pair.set_peaks(bounce(-12.0, t, 0.0), bounce(-18.0, t, 1.1), cx);
+        });
+        self.mix_mono.update(cx, |pair, cx| {
+            pair.set_peaks(bounce(-8.0, t, 0.4), bounce(1.5, t, 2.0), cx);
+        });
+        self.output.update(cx, |pair, cx| {
+            pair.set_peaks(f32::NEG_INFINITY, bounce(-24.0, t, 0.7), cx);
+        });
+        cx.notify();
+    }
+}
+
+fn bounce(base: f32, t: f32, phase: f32) -> f32 {
+    (base + 5.0 * (t + phase).sin()).clamp(-64.5, 6.0)
 }
 
 impl Render for UiTest {
@@ -126,6 +172,7 @@ impl Render for UiTest {
                 div()
                     .flex()
                     .gap_4()
+                    .items_start()
                     .child(self.mix_stereo.clone())
                     .child(self.mix_mono.clone())
                     .child(self.output.clone()),
@@ -140,7 +187,7 @@ fn main() {
     application().with_assets(assets::Assets).run(|cx| {
         init(cx);
 
-        let bounds = Bounds::centered(None, size(px(920.), px(520.)), cx);
+        let bounds = Bounds::centered(None, size(px(1180.), px(680.)), cx);
         open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),

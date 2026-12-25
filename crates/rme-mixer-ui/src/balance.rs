@@ -1,0 +1,217 @@
+//! Horizontal stereo balance, -100..100 with a center detent.
+
+use gpui_kit::base::ElementExt;
+use gpui_kit::component::ActiveTheme;
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+
+const TRACK_WIDTH: f32 = 120.0;
+const TRACK_HEIGHT: f32 = 8.0;
+const THUMB_SIZE: f32 = 12.0;
+const BALANCE_MIN: i16 = -100;
+const BALANCE_MAX: i16 = 100;
+
+/// Events from a [`BalanceControl`].
+#[derive(Clone, Copy, Debug)]
+pub enum BalanceEvent {
+    Change(i16),
+}
+
+/// Stereo-only balance. Hidden when the pair is split to mono.
+pub struct BalanceControl {
+    id: SharedString,
+    value: i16,
+    dragging: bool,
+    track_bounds: Option<Bounds<Pixels>>,
+    focus_handle: FocusHandle,
+}
+
+impl EventEmitter<BalanceEvent> for BalanceControl {}
+
+impl BalanceControl {
+    pub fn new(id: impl Into<SharedString>, value: i16, cx: &mut Context<Self>) -> Self {
+        Self {
+            id: id.into(),
+            value: clamp_balance(value),
+            dragging: false,
+            track_bounds: None,
+            focus_handle: cx.focus_handle().tab_stop(true),
+        }
+    }
+
+    pub fn value(&self) -> i16 {
+        self.value
+    }
+
+    pub fn set_value(&mut self, value: i16, cx: &mut Context<Self>) {
+        let value = clamp_balance(value);
+        if value != self.value {
+            self.value = value;
+            cx.emit(BalanceEvent::Change(self.value));
+            cx.notify();
+        }
+    }
+
+    fn apply_pointer(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
+        let Some(bounds) = self.track_bounds else {
+            return;
+        };
+        let width: f32 = bounds.size.width.into();
+        if width <= 0.0 {
+            return;
+        }
+        let x: f32 = (position.x - bounds.origin.x).into();
+        let frac = (x / width).clamp(0.0, 1.0);
+        let value = (BALANCE_MIN as f32 + frac * (BALANCE_MAX - BALANCE_MIN) as f32).round() as i16;
+        self.set_value(value, cx);
+    }
+
+    fn on_mouse_down(
+        &mut self,
+        event: &MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.focus_handle.focus(window, cx);
+        self.dragging = true;
+        self.apply_pointer(event.position, cx);
+    }
+
+    fn on_mouse_move(&mut self, event: &MouseMoveEvent, _: &mut Window, cx: &mut Context<Self>) {
+        if self.dragging {
+            self.apply_pointer(event.position, cx);
+        }
+    }
+
+    fn on_mouse_up(&mut self, _: &MouseUpEvent, _: &mut Window, _: &mut Context<Self>) {
+        self.dragging = false;
+    }
+
+    fn on_key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+        if event.keystroke.modifiers.modified() {
+            return;
+        }
+        let next = match event.keystroke.key.as_str() {
+            "left" | "down" => self.value.saturating_sub(1),
+            "right" | "up" => self.value.saturating_add(1),
+            "home" => 0,
+            "end" if self.value < 0 => BALANCE_MIN,
+            "end" => BALANCE_MAX,
+            _ => return,
+        };
+        self.set_value(next, cx);
+        cx.stop_propagation();
+    }
+}
+
+impl Render for BalanceControl {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme();
+        let focused = self.focus_handle.is_focused(window);
+        let frac = (self.value - BALANCE_MIN) as f32 / (BALANCE_MAX - BALANCE_MIN) as f32;
+        let thumb_left = px((TRACK_WIDTH - THUMB_SIZE) * frac);
+        let entity = cx.entity().clone();
+        let readout = format_balance(self.value);
+
+        div()
+            .id(self.id.clone())
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap_1()
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(theme.muted_foreground)
+                    .child("Balance"),
+            )
+            .child(
+                div()
+                    .id(SharedString::from(format!("{}-track", self.id)))
+                    .track_focus(&self.focus_handle)
+                    .relative()
+                    .w(px(TRACK_WIDTH))
+                    .h(px(THUMB_SIZE + 4.0))
+                    .cursor_pointer()
+                    .when(focused, |this| {
+                        this.rounded_md()
+                            .border_1()
+                            .border_color(theme.ring.alpha(0.5))
+                    })
+                    .on_key_down(cx.listener(Self::on_key_down))
+                    .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
+                    .on_mouse_move(cx.listener(Self::on_mouse_move))
+                    .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up))
+                    .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))
+                    .on_prepaint(move |bounds, _, cx| {
+                        entity.update(cx, |this, _| {
+                            this.track_bounds = Some(bounds);
+                        });
+                    })
+                    .child(
+                        div()
+                            .absolute()
+                            .left_0()
+                            .top(px((THUMB_SIZE + 4.0 - TRACK_HEIGHT) / 2.0))
+                            .w_full()
+                            .h(px(TRACK_HEIGHT))
+                            .rounded_full()
+                            .bg(theme.muted),
+                    )
+                    .child(
+                        div()
+                            .absolute()
+                            .left(px(TRACK_WIDTH / 2.0))
+                            .top(px(1.0))
+                            .w(px(1.0))
+                            .h(px(THUMB_SIZE + 2.0))
+                            .bg(theme.muted_foreground),
+                    )
+                    .child(
+                        div()
+                            .absolute()
+                            .left(thumb_left)
+                            .top(px(2.0))
+                            .w(px(THUMB_SIZE))
+                            .h(px(THUMB_SIZE))
+                            .rounded_full()
+                            .bg(theme.primary)
+                            .border_1()
+                            .border_color(if focused {
+                                theme.ring
+                            } else {
+                                theme.foreground
+                            }),
+                    ),
+            )
+            .child(div().text_xs().text_color(theme.foreground).child(readout))
+    }
+}
+
+pub fn clamp_balance(value: i16) -> i16 {
+    value.clamp(BALANCE_MIN, BALANCE_MAX)
+}
+
+pub fn format_balance(value: i16) -> String {
+    if value < 0 {
+        format!("L{}", -value)
+    } else if value > 0 {
+        format!("R{value}")
+    } else {
+        "C".to_string()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{clamp_balance, format_balance};
+
+    #[test]
+    fn clamp_and_format_balance() {
+        assert_eq!(clamp_balance(-140), -100);
+        assert_eq!(clamp_balance(140), 100);
+        assert_eq!(format_balance(0), "C");
+        assert_eq!(format_balance(-12), "L12");
+        assert_eq!(format_balance(8), "R8");
+    }
+}
