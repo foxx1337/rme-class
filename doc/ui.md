@@ -169,7 +169,7 @@ Mono strips are independent. They have no balance control.
 `BalanceControl` is stereo-only. Range is −100…100, default 0, step 1. The
 readout is `Lnn`, `C`, or `Rnn`. A center mark sits at 0. The label and
 readout use a 12 px line, and the slider hit area is 12 px tall. The
-balance track is 96 px wide so a stereo strip stays as narrow as a mono
+balance track is 68 px wide so a stereo strip stays as narrow as a mono
 strip.
 
 Balance does not move the stereo fader. It is applied when the pair is split,
@@ -237,7 +237,7 @@ A joined stereo pair is one strip:
 - Stereo toggle, balance, meters, and the linked fader
 - The volume numeric box just below the slider
 - Settings, EQ, and D stacked vertically to the right of the volume slider
-  and aligned to the bottom of the strip. Settings uses `⚙` with tooltip
+  and aligned to the top of the fader. Settings uses `⚙` with tooltip
   `Settings`. EQ and D keep tooltips `Equalizer` and `Dynamics`. Playback
   has Settings only.
 
@@ -260,8 +260,9 @@ band labels. Dynamics is still a stub. Playback has no EQ or D buttons.
 
 The Settings panel holds local fake state. It does not talk to the card.
 Every strip uses one fixed size: 132 px wide and 380 px tall. Stereo and
-mono cards share that width. Settings, EQ, and D sit beside the fader and
-align to the bottom of the strip. The main fader and meter travel is
+mono cards share that width, including when Stereo is switched. Settings,
+EQ, and D sit beside the fader and align to the top of the fader. The
+main fader and meter travel is
 160 px. The strip volume box sits below the slider. The Settings pop-out
 uses the same height, with 110 px faders so Gain, FX Send / Return, and
 Volume cal fit. Stereo and balance stay on the strip and are not repeated

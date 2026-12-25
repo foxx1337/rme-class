@@ -20,6 +20,8 @@ use crate::stereo::StereoVolume;
 const STRIP_HEIGHT: Pixels = px(380.);
 const STRIP_WIDTH: Pixels = px(132.);
 const BALANCE_SLOT: Pixels = px(BALANCE_HEIGHT);
+const METER_PAIR_WIDTH: Pixels = px(19.);
+const FADER_COL_WIDTH: Pixels = px(68.);
 
 /// UCX II strip category. Flags follow `rme-ucxii` channel tables.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -317,7 +319,6 @@ impl ChannelStrip {
         let popout_buttons = div()
             .flex()
             .flex_col()
-            .justify_end()
             .gap_1()
             .child(
                 Button::new(SharedString::from(format!("{card_id}-settings")))
@@ -378,6 +379,7 @@ impl ChannelStrip {
                         .flex()
                         .items_start()
                         .gap_1()
+                        .w(FADER_COL_WIDTH)
                         .child(
                             MeterPair::new(format!("{card_id}-meters"), peak_l, peak_r)
                                 .height(FADER_HEIGHT),
@@ -407,9 +409,12 @@ impl ChannelStrip {
                         .flex()
                         .items_start()
                         .gap_1()
+                        .w(FADER_COL_WIDTH)
                         .child(
-                            LevelMeter::new(format!("{card_id}-meter"), peak_l)
-                                .height(FADER_HEIGHT),
+                            div().w(METER_PAIR_WIDTH).flex().justify_end().child(
+                                LevelMeter::new(format!("{card_id}-meter"), peak_l)
+                                    .height(FADER_HEIGHT),
+                            ),
                         )
                         .child(left_fader),
                 )
@@ -436,9 +441,12 @@ impl ChannelStrip {
                         .flex()
                         .items_start()
                         .gap_1()
+                        .w(FADER_COL_WIDTH)
                         .child(
-                            LevelMeter::new(format!("{card_id}-meter"), peak_r)
-                                .height(FADER_HEIGHT),
+                            div().w(METER_PAIR_WIDTH).flex().justify_end().child(
+                                LevelMeter::new(format!("{card_id}-meter"), peak_r)
+                                    .height(FADER_HEIGHT),
+                            ),
                         )
                         .child(right_fader),
                 )
@@ -453,7 +461,10 @@ impl ChannelStrip {
             .gap_1()
             .p_2()
             .w(STRIP_WIDTH)
+            .min_w(STRIP_WIDTH)
+            .max_w(STRIP_WIDTH)
             .h(STRIP_HEIGHT)
+            .overflow_hidden()
             .rounded_md()
             .border_1()
             .border_color(if selected { theme.ring } else { theme.border })
@@ -517,7 +528,14 @@ impl ChannelStrip {
                     .flex_1()
                     .items_stretch()
                     .gap_1()
-                    .child(div().flex().flex_col().gap_1().child(faders))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .w(FADER_COL_WIDTH)
+                            .child(faders),
+                    )
                     .child(popout_buttons),
             );
 
