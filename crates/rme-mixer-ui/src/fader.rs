@@ -14,7 +14,7 @@ const THUMB_WIDTH: f32 = 20.0;
 const THUMB_HEIGHT: f32 = 12.0;
 const TRACK_HIT_WIDTH: f32 = 28.0;
 const INPUT_WIDTH: f32 = 52.0;
-const DEFAULT_HEIGHT: f32 = 220.0;
+const DEFAULT_HEIGHT: f32 = 196.0;
 
 const PAGE_STEPS: f32 = 10.0;
 const FOCUS_RING_WIDTH: f32 = 22.0;

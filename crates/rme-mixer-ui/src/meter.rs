@@ -25,7 +25,7 @@ impl LevelMeter {
         Self {
             id: id.into(),
             peak_db,
-            height: px(220.),
+            height: px(196.),
             scale: VolumeScale::mixer(),
         }
     }
@@ -111,7 +111,7 @@ impl MeterPair {
             id: id.into(),
             left_db,
             right_db,
-            height: px(220.),
+            height: px(196.),
         }
     }
 

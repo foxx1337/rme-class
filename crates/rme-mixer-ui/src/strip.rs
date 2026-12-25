@@ -10,13 +10,13 @@ use gpui_kit::*;
 
 use crate::db::VolumeScale;
 use crate::meter::LevelMeter;
-use crate::pair::{stereo_pair_name, VolumePair};
+use crate::pair::{stereo_pair_name, VolumePair, FADER_HEIGHT};
 use crate::settings::SettingsPanel;
 use crate::stereo::StereoVolume;
 
-/// Tallest strip: stereo selected, with balance above the fader.
-const STRIP_HEIGHT: Pixels = px(460.);
-const BALANCE_SLOT: Pixels = px(56.);
+/// Shared strip height: tallest Settings panel (Input Inst/Line, stereo).
+const STRIP_HEIGHT: Pixels = px(430.);
+const BALANCE_SLOT: Pixels = px(62.);
 
 /// UCX II strip category. Flags follow `rme-ucxii` channel tables.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -325,7 +325,10 @@ impl ChannelStrip {
                         .flex()
                         .items_end()
                         .gap_1()
-                        .child(LevelMeter::new(format!("{card_id}-meter"), peak_l).height(px(220.)))
+                        .child(
+                            LevelMeter::new(format!("{card_id}-meter"), peak_l)
+                                .height(FADER_HEIGHT),
+                        )
                         .child(left_fader),
                 )
                 .into_any_element(),
@@ -351,7 +354,10 @@ impl ChannelStrip {
                         .flex()
                         .items_end()
                         .gap_1()
-                        .child(LevelMeter::new(format!("{card_id}-meter"), peak_r).height(px(220.)))
+                        .child(
+                            LevelMeter::new(format!("{card_id}-meter"), peak_r)
+                                .height(FADER_HEIGHT),
+                        )
                         .child(right_fader),
                 )
                 .into_any_element(),

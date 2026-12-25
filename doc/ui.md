@@ -31,7 +31,7 @@ and `-inf` at the floor. Pointer motion continues if the drag leaves the
 track, and positions past either end clamp to that end.
 
 `VolumeFader` in `fader.rs` is the single vertical control: track, thumb, and
-a numeric box to the right of the track. Default travel is 220 px.
+a numeric box to the right of the track. Default travel is 196 px.
 
 ## Numeric box
 
@@ -190,7 +190,7 @@ ADAT 1/2.
 ## Meters
 
 `LevelMeter` is a vertical peak bar on the same −65…+6 dB span as the fader.
-`-inf` draws empty. Height matches the fader travel (220 px).
+`-inf` draws empty. Height matches the fader travel (196 px).
 
 Color zones use theme tokens:
 
@@ -245,10 +245,11 @@ panel. The panel sits immediately to the right of the strip. EQ and
 dynamics panels are still stubs. Playback has no EQ or D buttons.
 
 The Settings panel holds local fake state. It does not talk to the card.
-Every strip uses one fixed height, the stereo case with balance. The
-Settings pop-out uses that same height, with shorter faders so every
-control fits. Stereo and balance stay on the strip and are not repeated in
-Settings.
+Every strip uses one fixed height, sized to the tallest Settings panel
+(Input Inst/Line in stereo). The main fader and meter travel is 196 px so
+that stereo strip fits that height. The Settings pop-out uses the same
+height, with 88 px faders so every control fits. Stereo and balance stay
+on the strip and are not repeated in Settings.
 dB fields reuse `VolumeFader`:
 
 - Input gain: Mic/Line 0…75 dB, Inst/Line and Analog 0…24 dB
