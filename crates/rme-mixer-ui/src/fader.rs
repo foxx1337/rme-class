@@ -51,6 +51,7 @@ pub struct VolumeFader {
     scale: VolumeScale,
     value_db: f32,
     height: Pixels,
+    input_width: Pixels,
     box_below: bool,
     hide_box: bool,
     marks_db: Vec<f32>,
@@ -82,6 +83,7 @@ impl VolumeFader {
             scale,
             value_db,
             height: px(DEFAULT_HEIGHT),
+            input_width: px(INPUT_WIDTH),
             box_below: false,
             hide_box: false,
             marks_db: FADER_MARKS_DB.to_vec(),
@@ -101,6 +103,12 @@ impl VolumeFader {
 
     pub fn height(mut self, height: Pixels) -> Self {
         self.height = height;
+        self
+    }
+
+    /// Width of the numeric box beside or below the slider.
+    pub fn input_width(mut self, width: Pixels) -> Self {
+        self.input_width = width;
         self
     }
 
@@ -508,7 +516,7 @@ impl Render for VolumeFader {
                     }),
             );
         let input = div()
-            .w(px(INPUT_WIDTH))
+            .w(self.input_width)
             .child(Input::new(&self.input).small());
         let controls = if self.hide_box {
             div()

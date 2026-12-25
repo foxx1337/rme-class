@@ -20,6 +20,7 @@ const EQ_FADER_HEIGHT: Pixels = px(56.);
 const PLOT_HEIGHT: Pixels = px(72.);
 const EQ_LABEL_WIDTH: Pixels = px(36.);
 const EQ_BAND_WIDTH: Pixels = px(92.);
+const EQ_GAIN_INPUT_WIDTH: Pixels = px(52.);
 const EQ_FADER_WIDTH: Pixels = px(TRACK_HIT_WIDTH + 4. + INPUT_WIDTH);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -153,18 +154,21 @@ impl EqPanel {
                 VolumeFader::new(format!("{id}-g1"), "1", 0.0, window, cx)
                     .scale(gain_scale())
                     .height(EQ_FADER_HEIGHT)
+                    .input_width(EQ_GAIN_INPUT_WIDTH)
                     .marks(&[0.0])
             }),
             cx.new(|cx| {
                 VolumeFader::new(format!("{id}-g2"), "2", 0.0, window, cx)
                     .scale(gain_scale())
                     .height(EQ_FADER_HEIGHT)
+                    .input_width(EQ_GAIN_INPUT_WIDTH)
                     .marks(&[0.0])
             }),
             cx.new(|cx| {
                 VolumeFader::new(format!("{id}-g3"), "3", 0.0, window, cx)
                     .scale(gain_scale())
                     .height(EQ_FADER_HEIGHT)
+                    .input_width(EQ_GAIN_INPUT_WIDTH)
                     .marks(&[0.0])
             }),
         ];

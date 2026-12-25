@@ -264,7 +264,8 @@ not repeat the category name. The plot is 72 px tall, and the band and
 Low Cut controls sit slightly below it. The plot clips the EQ curve to
 the plot rectangle. Each band type button sits above
 its gain slider. There is no Type label. Band gain reuses `VolumeFader`
-on −20…+20 dB. Band 1 types are Peak, Low Shelf, High Pass, and Low
+on −20…+20 dB. The gain numeric boxes are 52 px wide so values such as
+17.1 fit. Band 1 types are Peak, Low Shelf, High Pass, and Low
 Pass. Band 2 is Peak. Band 3 types are Peak, High Shelf, Low Pass, and
 High Pass. Frequency is 20…20000 Hz and Q is 0.4…9.9, both edited in
 plain input boxes. Dynamics is still a stub. Playback has no EQ or D
