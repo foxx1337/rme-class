@@ -20,6 +20,9 @@ const PAGE_STEPS: f32 = 10.0;
 const FOCUS_RING_WIDTH: f32 = 22.0;
 const FOCUS_RING_OPACITY: f32 = 0.5;
 const UNITY_DB: f32 = 0.0;
+const FADER_MARKS_DB: [f32; 4] = [0.0, -6.0, -12.0, -40.0];
+/// Plain-wheel snap window around each mark. Three 0.1 dB ticks.
+const WHEEL_SNAP_DB: f32 = 0.3;
 
 /// Events from a [`VolumeFader`].
 #[derive(Clone, Copy, Debug)]
@@ -187,7 +190,10 @@ impl VolumeFader {
             1.0
         };
         let signed = if axis > px(0.) { steps } else { -steps };
-        let next = self.scale.step_by(self.value_db, signed);
+        let mut next = self.scale.step_by(self.value_db, signed);
+        if !event.modifiers.shift {
+            next = snap_wheel_db(self.scale, self.value_db, next);
+        }
         self.apply_key_value(next, window, cx);
         cx.stop_propagation();
     }
@@ -268,18 +274,59 @@ impl VolumeFader {
     }
 }
 
+/// Snap a plain-wheel result onto a nearby mark when the step moved toward it.
+fn snap_wheel_db(scale: VolumeScale, current: f32, next: f32) -> f32 {
+    let current_db = scale.thumb_db(current);
+    let next_db = scale.thumb_db(next);
+    for mark in FADER_MARKS_DB {
+        let next_dist = (next_db - mark).abs();
+        let current_dist = (current_db - mark).abs();
+        if next_dist <= WHEEL_SNAP_DB + 1e-4 && next_dist < current_dist {
+            return scale.normalize(mark);
+        }
+    }
+    next
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{snap_wheel_db, WHEEL_SNAP_DB};
+    use crate::db::VolumeScale;
+
+    #[test]
+    fn plain_wheel_snaps_toward_marks() {
+        let scale = VolumeScale::mixer();
+        assert!((WHEEL_SNAP_DB - 0.3).abs() < 1e-6);
+        assert!((snap_wheel_db(scale, -0.4, -0.3) - 0.0).abs() < 1e-5);
+        assert!((snap_wheel_db(scale, -5.7, -5.8) + 6.0).abs() < 1e-5);
+        assert!((snap_wheel_db(scale, -12.3, -12.2) + 12.0).abs() < 1e-5);
+        assert!((snap_wheel_db(scale, -39.7, -39.8) + 40.0).abs() < 1e-5);
+    }
+
+    #[test]
+    fn plain_wheel_leaves_marks_and_skips_far_values() {
+        let scale = VolumeScale::mixer();
+        assert!((snap_wheel_db(scale, 0.0, -0.1) + 0.1).abs() < 1e-5);
+        assert!((snap_wheel_db(scale, -0.2, -0.3) + 0.3).abs() < 1e-5);
+        assert!((snap_wheel_db(scale, -1.0, -0.9) + 0.9).abs() < 1e-5);
+        assert!((snap_wheel_db(scale, -6.0, -5.9) + 5.9).abs() < 1e-5);
+    }
+}
+
 impl Render for VolumeFader {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
         let focused = self.focus_handle.is_focused(window);
         let focus_ring = theme.ring.alpha(FOCUS_RING_OPACITY);
         let fraction = self.scale.fraction(self.value_db);
-        let zero_frac = self.scale.fraction(0.0);
         let entity = cx.entity().clone();
         let track_h = self.height;
         let fill_h = px((f32::from(track_h) - THUMB_HEIGHT) * fraction + THUMB_HEIGHT / 2.0);
         let thumb_bottom = px((f32::from(track_h) - THUMB_HEIGHT) * fraction);
-        let zero_bottom = px((f32::from(track_h) - 1.0) * zero_frac);
+        let mark_bottoms: Vec<Pixels> = FADER_MARKS_DB
+            .iter()
+            .map(|db| px((f32::from(track_h) - 1.0) * self.scale.fraction(*db)))
+            .collect();
 
         div()
             .id(self.id.clone())
@@ -340,15 +387,15 @@ impl Render for VolumeFader {
                                     .rounded_full()
                                     .bg(theme.blue),
                             )
-                            .child(
+                            .children(mark_bottoms.into_iter().map(|bottom| {
                                 div()
                                     .absolute()
                                     .left(px(1.0))
-                                    .bottom(zero_bottom)
+                                    .bottom(bottom)
                                     .w(px(TRACK_HIT_WIDTH - 2.0))
                                     .h(px(1.0))
-                                    .bg(theme.muted_foreground),
-                            )
+                                    .bg(theme.muted_foreground)
+                            }))
                             .when(focused, |this| {
                                 this.child(
                                     div()
