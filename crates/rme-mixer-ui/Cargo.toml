@@ -1,0 +1,18 @@
+[package]
+name = "rme-mixer-ui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Reusable gpui-kit mixer controls for RME class-compliant interfaces"
+publish = false
+
+[lib]
+name = "rme_mixer_ui"
+path = "src/lib.rs"
+
+[[bin]]
+name = "ui-test"
+path = "src/bin/ui_test.rs"
+
+[dependencies]
+gpui-kit = "1.1.0"

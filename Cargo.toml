@@ -1,11 +1,21 @@
 [workspace]
 resolver = "2"
-members = [".", "crates/rme-ucxii"]
+members = [".", "crates/rme-ucxii", "crates/rme-mixer-ui"]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
 license = "ISC"
+
+# Keep GPUI responsive in debug builds.
+[profile.dev.package]
+gpui = { opt-level = 3 }
+gpui-component = { opt-level = 3 }
+gpui-kit = { opt-level = 3 }
+gpui-kit-assets = { opt-level = 3 }
+gpui_platform = { opt-level = 3 }
+taffy = { opt-level = 3 }
+ttf-parser = { opt-level = 3 }
 
 [package]
 name = "rme-class"

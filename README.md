@@ -10,4 +10,10 @@ cargo test
 
 `cargo test` does not need a sound card. Optional hardware tests run when `RME_UCXII_MIDI=1`.
 
-The gpui mixer UI is a later crate.
+Reusable volume faders live in [`rme-mixer-ui`](crates/rme-mixer-ui). Review them with:
+
+```
+cargo run -p rme-mixer-ui --bin ui-test
+```
+
+The full gpui mixer UI is a later step.
