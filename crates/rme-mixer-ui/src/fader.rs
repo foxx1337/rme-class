@@ -21,8 +21,10 @@ const TRACK_FILL: u32 = 0x2563eb;
 const THUMB_BG: u32 = 0xf4f4f5;
 const THUMB_BORDER: u32 = 0x18181b;
 const ZERO_TICK: u32 = 0xa1a1aa;
-const FOCUS_RING: u32 = 0x2563eb;
 const PAGE_STEPS: f32 = 10.0;
+const FOCUS_RING_WIDTH: f32 = 22.0;
+const FOCUS_RING_OPACITY: f32 = 0.5;
+const UNITY_DB: f32 = 0.0;
 
 /// Events from a [`VolumeFader`].
 #[derive(Clone, Copy, Debug)]
@@ -164,7 +166,7 @@ impl VolumeFader {
             "left" | "down" => self.scale.step_by(self.value_db, -1.0),
             "pageup" => self.scale.step_by(self.value_db, PAGE_STEPS),
             "pagedown" => self.scale.step_by(self.value_db, -PAGE_STEPS),
-            "home" => self.scale.normalize(self.scale.min_db),
+            "home" => self.scale.normalize(UNITY_DB),
             "end" => self.scale.normalize(self.scale.max_db),
             _ => return,
         };
@@ -252,6 +254,7 @@ impl Render for VolumeFader {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
         let focused = self.focus_handle.is_focused(window);
+        let focus_ring = theme.ring.alpha(FOCUS_RING_OPACITY);
         let fraction = self.scale.fraction(self.value_db);
         let zero_frac = self.scale.fraction(0.0);
         let entity = cx.entity().clone();
@@ -284,11 +287,7 @@ impl Render for VolumeFader {
                             .relative()
                             .w(px(TRACK_HIT_WIDTH))
                             .h(track_h)
-                            .rounded_md()
                             .cursor_pointer()
-                            .when(focused, |this| {
-                                this.border_2().border_color(rgb(FOCUS_RING))
-                            })
                             .on_key_down(cx.listener(Self::on_key_down))
                             .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
                             .on_mouse_move(cx.listener(Self::on_mouse_move))
@@ -328,6 +327,19 @@ impl Render for VolumeFader {
                                     .h(px(1.0))
                                     .bg(rgb(ZERO_TICK)),
                             )
+                            .when(focused, |this| {
+                                this.child(
+                                    div()
+                                        .absolute()
+                                        .left(px((TRACK_HIT_WIDTH - FOCUS_RING_WIDTH) / 2.0))
+                                        .top_0()
+                                        .w(px(FOCUS_RING_WIDTH))
+                                        .h_full()
+                                        .rounded_md()
+                                        .border_1()
+                                        .border_color(focus_ring),
+                                )
+                            })
                             .child(
                                 div()
                                     .absolute()
@@ -339,9 +351,9 @@ impl Render for VolumeFader {
                                     .bg(rgb(THUMB_BG))
                                     .border_1()
                                     .border_color(if focused {
-                                        rgb(FOCUS_RING)
+                                        theme.ring
                                     } else {
-                                        rgb(THUMB_BORDER)
+                                        rgb(THUMB_BORDER).into()
                                     }),
                             ),
                     )
