@@ -38,23 +38,13 @@ fn dump() {
         std::process::exit(1);
     };
     println!("{id}");
-    let mut opts = rme_ucxii::SessionOptions::default();
-    opts.refresh_timeout = std::time::Duration::from_secs(5);
-    let session = match rme_ucxii::open_with_options(id, opts) {
+    let session = match rme_ucxii::open(id) {
         Ok(s) => s,
         Err(e) => {
             eprintln!("open: {e}");
             std::process::exit(1);
         }
     };
-    if let Err(e) = session.refresh() {
-        eprintln!("refresh: {e}");
-        let _ = session.close();
-        std::process::exit(1);
-    }
-    if let Err(e) = session.wait_for_clock() {
-        eprintln!("refresh dump incomplete: {e}");
-    }
     let snap = session.snapshot();
     print!("{}", rme_ucxii::format_snapshot(&snap));
     if let Err(e) = session.close() {

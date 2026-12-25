@@ -29,6 +29,7 @@ pub struct SessionOptions {
     pub heartbeat_interval: Duration,
     pub meter_interval: Duration,
     pub refresh_timeout: Duration,
+    pub dump_settle: Duration,
     pub reconnect: bool,
     pub restore: RestoreHint,
 }
@@ -38,7 +39,8 @@ impl Default for SessionOptions {
         Self {
             heartbeat_interval: Duration::from_millis(100),
             meter_interval: Duration::from_millis(80),
-            refresh_timeout: Duration::from_secs(2),
+            refresh_timeout: Duration::from_secs(5),
+            dump_settle: Duration::from_millis(150),
             reconnect: true,
             restore: RestoreHint::default(),
         }
@@ -105,6 +107,7 @@ pub struct Session {
     thread: Option<JoinHandle<()>>,
     id: DeviceId,
     refresh_timeout: Duration,
+    dump_settle: Duration,
 }
 
 /// Open a discovered device.
@@ -137,6 +140,7 @@ impl Session {
     ) -> Result<Session> {
         let restore = opts.restore.clone();
         let refresh_timeout = opts.refresh_timeout;
+        let dump_settle = opts.dump_settle;
         let shared = Arc::new(Shared {
             state: Mutex::new(UcxiiState::new()),
             subscribers: Mutex::new(Vec::new()),
@@ -166,6 +170,7 @@ impl Session {
             thread: Some(thread),
             id,
             refresh_timeout,
+            dump_settle,
         };
         session.refresh()?;
         session.wait_refresh()?;
@@ -174,20 +179,34 @@ impl Session {
 
     fn wait_refresh(&self) -> Result<()> {
         let deadline = Instant::now() + self.refresh_timeout;
+        let mut last_len = 0usize;
+        let mut stable_since: Option<Instant> = None;
         while Instant::now() < deadline {
             let st = self.shared.state.lock().unwrap();
-            if !st.registers.is_empty() || !st.connected {
-                if !st.connected {
-                    return Err(Error::Disconnected);
-                }
-                return Ok(());
+            if !st.connected {
+                return Err(Error::Disconnected);
             }
+            let len = st.registers.len();
             drop(st);
+            if len > 0 {
+                if len != last_len {
+                    last_len = len;
+                    stable_since = Some(Instant::now());
+                } else if stable_since
+                    .map(|t| t.elapsed() >= self.dump_settle)
+                    .unwrap_or(false)
+                {
+                    return Ok(());
+                }
+            }
             thread::sleep(Duration::from_millis(5));
         }
-        // Fake dumps always fill registers; an empty dump still counts if refresh echo arrived.
         let st = self.shared.state.lock().unwrap();
-        if st.raw(REFRESH_REG).is_some() || !st.registers.is_empty() {
+        if !st.registers.is_empty()
+            && stable_since
+                .map(|t| t.elapsed() >= self.dump_settle)
+                .unwrap_or(false)
+        {
             Ok(())
         } else {
             Err(Error::RefreshTimeout)
@@ -386,6 +405,7 @@ fn io_loop(
     let mut serial: u16 = 0;
     let mut last_hb = Instant::now() - opts.heartbeat_interval;
     let mut last_meter = Instant::now() - opts.meter_interval;
+    let mut last_block_poll = Instant::now() - opts.meter_interval;
     let mut demand = MeterDemand::default();
     let mut buf = [0u8; 1024];
     let mut pending_writes: Vec<(u16, Instant)> = Vec::new();
@@ -483,6 +503,23 @@ fn io_loop(
             }
             last_meter = now;
         }
+        if (demand.dynamics_meters || demand.autolevel_meters || demand.durec_status)
+            && now.duration_since(last_block_poll) >= opts.meter_interval
+        {
+            *shared.restore_after_refresh.lock().unwrap() = true;
+            if write_reg(&mut *transport, REFRESH_REG, REFRESH_VALUE).is_err() {
+                handle_disconnect(
+                    &mut transport,
+                    &shared,
+                    &opts,
+                    &id,
+                    fake.as_ref(),
+                    &mut assembler,
+                );
+                continue;
+            }
+            last_block_poll = now;
+        }
 
         pending_writes.retain(|(reg, at)| {
             if now.duration_since(*at) > Duration::from_millis(500) {
@@ -545,6 +582,10 @@ fn handle_disconnect(
             let demand = shared.state.lock().unwrap().meter_demand;
             if demand.channel_meters {
                 let _ = transport.write_midi(&encode_meter_request());
+            }
+            if demand.dynamics_meters || demand.autolevel_meters || demand.durec_status {
+                *shared.restore_after_refresh.lock().unwrap() = true;
+                let _ = write_reg(&mut **transport, REFRESH_REG, REFRESH_VALUE);
             }
             let mut st = shared.state.lock().unwrap();
             st.connected = true;
@@ -641,8 +682,18 @@ fn handle_cmd(
             r?;
         }
         Cmd::MeterDemand { demand: d, reply } => {
+            let need_refresh = (d.dynamics_meters && !demand.dynamics_meters)
+                || (d.autolevel_meters && !demand.autolevel_meters)
+                || (d.durec_status && !demand.durec_status);
             *demand = d;
             shared.state.lock().unwrap().meter_demand = d;
+            if need_refresh {
+                *shared.restore_after_refresh.lock().unwrap() = true;
+                if let Err(e) = write_reg(transport, REFRESH_REG, REFRESH_VALUE) {
+                    let _ = reply.send(Err(clone_err(&e)));
+                    return Err(e);
+                }
+            }
             let _ = reply.send(Ok(()));
         }
         Cmd::Durec { cmd, reply } => {

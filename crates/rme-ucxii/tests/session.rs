@@ -10,6 +10,7 @@ fn fast_opts() -> SessionOptions {
         heartbeat_interval: Duration::from_millis(40),
         meter_interval: Duration::from_millis(30),
         refresh_timeout: Duration::from_millis(500),
+        dump_settle: Duration::from_millis(30),
         reconnect: true,
         restore: Default::default(),
     }
@@ -267,6 +268,7 @@ fn refresh_timeout_honors_session_options() {
     fake.set_echo_writes(false);
     let mut opts = fast_opts();
     opts.refresh_timeout = Duration::from_millis(80);
+    opts.dump_settle = Duration::from_millis(20);
     opts.reconnect = false;
     let start = Instant::now();
     match open_fake(fake, opts) {
@@ -288,7 +290,50 @@ fn fake_close_releases_instance_without_killing_handle() {
 }
 
 #[test]
+fn open_waits_for_dump_to_settle() {
+    let fake = FakeHandle::new();
+    fake.set_register(ctl_to_reg(Control::InputMute, Target::Input(0)).unwrap(), 1);
+    fake.set_register(
+        ctl_to_reg(Control::ClockSamplerate, Target::Global).unwrap(),
+        2,
+    );
+    let session = open_fake(fake, fast_opts()).expect("open fake");
+    let snap = session.snapshot();
+    assert_eq!(
+        snap.raw(ctl_to_reg(Control::InputMute, Target::Input(0)).unwrap()),
+        Some(1)
+    );
+    assert_eq!(snap.sample_rate, 48000);
+    session.close().unwrap();
+}
+
+#[test]
+fn dynamics_demand_triggers_refresh() {
+    let fake = FakeHandle::new();
+    let session = open_fake(fake.clone(), fast_opts()).expect("open fake");
+    fake.take_outgoing();
+    session
+        .set_meter_demand(MeterDemand {
+            dynamics_meters: true,
+            ..MeterDemand::default()
+        })
+        .unwrap();
+    assert!(wait_until(
+        || {
+            fake.written_registers()
+                .iter()
+                .any(|(r, v)| *r == REFRESH_REG && *v == 0x67cd)
+        },
+        400
+    ));
+    session.close().unwrap();
+}
+
+#[test]
 fn hardware_open_close_if_free() {
+    if std::env::var("RME_UCXII_MIDI").ok().as_deref() != Some("1") {
+        return;
+    }
     let Ok(devices) = rme_ucxii::list_devices() else {
         return;
     };
@@ -316,6 +361,11 @@ fn hardware_optional() {
     session.refresh().unwrap();
     let snap = session.snapshot();
     assert!(snap.connected);
+    let mute_reg = ctl_to_reg(Control::InputMute, Target::Input(0)).unwrap();
+    assert!(
+        snap.raw(mute_reg).is_some(),
+        "refresh dump should include input 1 mute"
+    );
     session
         .set_meter_demand(MeterDemand {
             channel_meters: true,
