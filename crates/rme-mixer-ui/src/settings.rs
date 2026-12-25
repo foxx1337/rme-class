@@ -12,8 +12,8 @@ use crate::fader::{VolumeFader, VolumeFaderEvent};
 use crate::pair::VolumePair;
 use crate::strip::StripCategory;
 
-/// Settings fader travel, using the space left after Low Cut moved to EQ.
-const SETTINGS_FADER_HEIGHT: Pixels = px(176.);
+/// Settings fader travel, fitted to the shorter strip.
+const SETTINGS_FADER_HEIGHT: Pixels = px(146.);
 
 fn gain_scale(max_db: f32) -> VolumeScale {
     VolumeScale {

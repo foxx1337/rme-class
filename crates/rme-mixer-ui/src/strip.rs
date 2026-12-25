@@ -16,8 +16,8 @@ use crate::pair::{stereo_pair_name, VolumePair, FADER_HEIGHT};
 use crate::settings::SettingsPanel;
 use crate::stereo::StereoVolume;
 
-/// Shared strip height: tallest Settings panel (Input Inst/Line, stereo).
-const STRIP_HEIGHT: Pixels = px(430.);
+/// Shared strip height after Settings, EQ, and D moved beside the fader.
+const STRIP_HEIGHT: Pixels = px(400.);
 const BALANCE_SLOT: Pixels = px(BALANCE_HEIGHT);
 
 /// UCX II strip category. Flags follow `rme-ucxii` channel tables.

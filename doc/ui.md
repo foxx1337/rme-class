@@ -31,7 +31,8 @@ and `-inf` at the floor. Pointer motion continues if the drag leaves the
 track, and positions past either end clamp to that end.
 
 `VolumeFader` in `fader.rs` is the single vertical control: track, thumb, and
-a numeric box to the right of the track. Default travel is 196 px.
+a numeric box to the right of the track. Default travel is 196 px. The
+numeric box is 44 px wide.
 
 ## Numeric box
 
@@ -249,12 +250,12 @@ holds Low Cut enable, slope, and frequency, plus stub EQ enable, plot, and
 band labels. Dynamics is still a stub. Playback has no EQ or D buttons.
 
 The Settings panel holds local fake state. It does not talk to the card.
-Every strip uses one fixed height, sized to the tallest Settings panel
-(Input Inst/Line in stereo). The main fader and meter travel is 196 px so
-that stereo strip fits that height. The Settings pop-out uses the same
-height, with 176 px faders so Gain, FX Send / Return, and Volume cal use
-the space left after Low Cut moved to EQ. Stereo and balance stay on the
-strip and are not repeated in Settings.
+Every strip uses one fixed height of 400 px. Settings, EQ, and D sit
+beside the fader. The main fader and meter travel is 196 px. The Settings
+pop-out uses the same height, with 146 px faders so Gain, FX Send /
+Return, and Volume cal fit. The strip is content-sized in width, and the
+44 px numeric box sets that width. Stereo and balance stay on the strip
+and are not repeated in Settings.
 dB fields reuse `VolumeFader`:
 
 - Input gain: Mic/Line 0…75 dB, Inst/Line and Analog 0…24 dB
