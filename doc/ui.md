@@ -113,7 +113,8 @@ focuses it.
 
 Each vertical fader draws ticks at 0, −6, −12, and −40 dB. The ticks use the
 theme `ring` token, the same color as the control focus indicator. EQ band
-gain faders draw only the 0 dB tick.
+gain faders draw only the 0 dB tick. The Settings Gain slider draws no
+ticks.
 
 ## Drag snap
 
@@ -295,9 +296,9 @@ dB fields reuse `VolumeFader`:
 - Volume cal on Analog and Phones outputs: −6…+6 dB
 - EQ band gain: −20…+20 dB
 
-M/S Proc. and Phase R appear only while the strip is stereo. 48V has the
-tooltip `Phantom power`. Autoset has the tooltip `Automatically set the
-input gain`.
+M/S Proc. and Phase R appear only while the strip is stereo. Phase L is a
+checkbox. 48V has the tooltip `Phantom power`. Autoset has the tooltip
+`Automatically set the input gain`.
 
 | Category | Settings fields |
 | --- | --- |

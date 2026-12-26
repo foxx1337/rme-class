@@ -2,6 +2,7 @@
 
 use gpui_kit::base::Selectable;
 use gpui_kit::component::button::Button;
+use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::component::Sizable as _;
@@ -73,6 +74,7 @@ impl SettingsPanel {
                     .height(SETTINGS_FADER_HEIGHT)
                     .box_below()
                     .input_width(SETTINGS_BOX_WIDTH)
+                    .marks(&[])
             })
         });
         let fx_label = if category.is_output() {
@@ -236,13 +238,13 @@ impl Render for SettingsPanel {
             );
         }
 
-        let mut phase = div().flex().gap_1().child(
-            Button::new(SharedString::from(format!("{id}-phase-l")))
+        let mut phase = div().flex().gap_1().items_center().child(
+            Checkbox::new(SharedString::from(format!("{id}-phase-l")))
                 .small()
                 .label("Phase L")
-                .selected(self.phase_l)
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.phase_l = !this.phase_l;
+                .checked(self.phase_l)
+                .on_change(cx.listener(|this, checked, _, cx| {
+                    this.phase_l = *checked;
                     cx.notify();
                 })),
         );
