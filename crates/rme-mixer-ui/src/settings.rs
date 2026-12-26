@@ -1,11 +1,11 @@
 //! Settings pop-out for one UCX II strip category. Fake local state only.
 
-use gpui_kit::base::Selectable;
-use gpui_kit::component::button::Button;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::select::{SearchableVec, Select, SelectEvent, SelectState};
 use gpui_kit::component::slider::{Slider, SliderEvent, SliderState, SliderValue};
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::ActiveTheme;
+use gpui_kit::component::IndexPath;
 use gpui_kit::component::Sizable as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -31,6 +31,7 @@ const WIDTH_MAX: i16 = 100;
 const WIDTH_DEFAULT: i16 = 100;
 const WIDTH_BOX_WIDTH: Pixels = px(52.);
 const WIDTH_SLIDER_MIN_WIDTH: Pixels = px(76.);
+const REFLEVEL_DROPDOWN_WIDTH: Pixels = px(96.);
 
 fn gain_scale(max_db: f32) -> VolumeScale {
     VolumeScale {
@@ -74,6 +75,7 @@ pub struct SettingsPanel {
     crossfeed_input: Option<Entity<InputState>>,
     width_slider: Option<Entity<SliderState>>,
     width_input: Option<Entity<InputState>>,
+    reflevel_select: Option<Entity<SelectState<SearchableVec<&'static str>>>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -143,6 +145,17 @@ impl SettingsPanel {
         let width_input = category.is_output().then(|| {
             cx.new(|cx| InputState::new(window, cx).default_value(WIDTH_DEFAULT.to_string()))
         });
+        let ref_names = category.reflevel_names();
+        let reflevel_select = (!ref_names.is_empty()).then(|| {
+            cx.new(|cx| {
+                SelectState::new(
+                    SearchableVec::new(ref_names.to_vec()),
+                    Some(IndexPath::default()),
+                    window,
+                    cx,
+                )
+            })
+        });
         let mut subscriptions = Vec::new();
         if let Some(gain) = &gain {
             subscriptions.push(cx.subscribe(gain, |this, _, event: &VolumeFaderEvent, cx| {
@@ -201,6 +214,22 @@ impl SettingsPanel {
                 },
             ));
         }
+        if let Some(select) = &reflevel_select {
+            subscriptions.push(cx.subscribe(select, |this, _, event, cx| {
+                let SelectEvent::Confirm(value) = event;
+                if let Some(name) = value {
+                    if let Some(index) = this
+                        .category
+                        .reflevel_names()
+                        .iter()
+                        .position(|choice| choice == name)
+                    {
+                        this.reflevel = index;
+                        cx.notify();
+                    }
+                }
+            }));
+        }
         if category.is_output() {
             subscriptions.push(cx.observe(&pair, |_, _, cx| cx.notify()));
         }
@@ -228,6 +257,7 @@ impl SettingsPanel {
             crossfeed_input,
             width_slider,
             width_input,
+            reflevel_select,
             _subscriptions: subscriptions,
         }
     }
@@ -450,7 +480,6 @@ impl Render for SettingsPanel {
         let width_enabled = stereo;
         let category = self.category;
         let id = self.id.clone();
-        let ref_names = category.reflevel_names();
 
         let mut body = div().flex().flex_col().gap_2();
 
@@ -479,27 +508,24 @@ impl Render for SettingsPanel {
                     })),
             );
         }
-        if !ref_names.is_empty() {
-            let row = div().flex().flex_col().gap_1().child(
+        if let Some(select) = &self.reflevel_select {
+            body = body.child(
                 div()
-                    .text_xs()
-                    .text_color(theme.muted_foreground)
-                    .child("Reflevel"),
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(theme.muted_foreground)
+                            .child("Reflevel"),
+                    )
+                    .child(
+                        div()
+                            .w(REFLEVEL_DROPDOWN_WIDTH)
+                            .child(Select::new(select).small()),
+                    ),
             );
-            let mut buttons = div().flex().gap_1();
-            for (index, name) in ref_names.iter().enumerate() {
-                buttons = buttons.child(
-                    Button::new(SharedString::from(format!("{id}-ref-{index}")))
-                        .small()
-                        .label(*name)
-                        .selected(self.reflevel == index)
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.reflevel = index;
-                            cx.notify();
-                        })),
-                );
-            }
-            body = body.child(row.child(buttons));
         }
         if category.has_autoset() {
             body = body.child(

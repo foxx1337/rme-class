@@ -343,7 +343,9 @@ M/S Proc. and Phase R appear only while the strip is stereo. A mono strip
 labels the phase toggle `Phase`. A joined stereo strip keeps `Phase L`
 and `Phase R`. Those toggles use the same small switch as 48V. 48V has
 the tooltip `Phantom power`. Autoset has the tooltip `Automatically set
-the input gain`.
+the input gain`. Reflevel is a dropdown. Input Inst/Line and Input Analog
+offer +13 and +19. Output Analog offers +4, +13, and +19. Output Phones
+offers Low and High.
 
 | Category | Settings fields |
 | --- | --- |
@@ -359,9 +361,10 @@ the input gain`.
 Output Analog 1/2, Phones 7/8, and ADAT 1/2 sit on the same `ui-test` row
 after Playback Analog 1/2. Each output strip has mute, the output-volume
 fader, and Pan. Analog, Phones, and digital Settings show Width while
-the pair is stereo. Analog and Phones Settings also show Reflevel, xfeed,
-and Volume cal. Width and xfeed are enabled only while the output pair
-is stereo. Digital outputs have no Reflevel, xfeed, or Volume cal.
+the pair is stereo. Analog and Phones Settings also show the Reflevel
+dropdown, xfeed, and Volume cal. Width and xfeed are enabled only while
+the output pair is stereo. Digital outputs have no Reflevel, xfeed, or
+Volume cal.
 Output strips have no submix combo.
 
 Low Cut lives in the EQ panel on Input and Output. It has enable, then
