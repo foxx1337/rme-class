@@ -9,8 +9,9 @@ cargo run -p rme-mixer-ui --bin ui-test
 
 The full mixer window is a later step. `ui-test` feeds fake fader values and
 fake meter peaks. It does not talk to the UCX II crate. The current review
-shows one channel-strip shell per UCX II category and one global Submix
-control for the selected output.
+shows one channel-strip shell per UCX II category on a single row, with the
+output strips after the playback strip, and one global Submix control for
+the selected output.
 
 ## Fader range
 
@@ -43,6 +44,7 @@ right of the track.
 The box and the fader stay linked.
 
 - The box shows one decimal place, or `-inf` at the floor (`format_box`).
+  Volume cal uses two decimal places because its step is 0.01 dB.
 - Typing updates the fader on each change when the text parses.
 - Enter or blur commits the value and rewrites the box from the stored dB.
 - Accepted text: a number, an optional `dB` suffix, `-inf` / `-infinity`,
@@ -166,17 +168,23 @@ Turning Stereo on joins the pair:
 Example: Analog 7 at −6.0 dB and Analog 8 at −12.0 dB join to stereo −6.0 dB
 with balance L50, because `10^(−6/20) ≈ 0.50`.
 
-Mono strips are independent. They have no balance control.
+Mono input and playback strips are independent. They have no balance
+control. Mono output strips keep a Pan control.
 
 ## Balance
 
-`BalanceControl` is stereo-only. Range is −100…100, default 0, step 1. The
-readout is `Lnn`, `C`, or `Rnn`. A center mark sits at 0. The label and
-readout use a 12 px line, and the slider hit area is 12 px tall. The
-balance track is 89 px wide, using the room inside the fixed strip width.
+`BalanceControl` is the horizontal −100…100 slider. Default is 0, step 1.
+The readout is `Lnn`, `C`, or `Rnn`. A center mark sits at 0. The
+label and readout use a 12 px line, and the slider hit area is 12 px tall.
+The track is 89 px wide, using the room inside the fixed strip width.
 
-Balance does not move the stereo fader. It is applied when the pair is split,
-and restored when the pair is joined.
+On input and playback strips the caption is `Balance`. It appears only
+while the pair is stereo. Balance does not move the stereo fader. It is
+applied when the pair is split, and restored when the pair is joined.
+
+On output strips the same control is labeled `Pan`. It stays visible in
+stereo and on each mono output strip. Output pan is local review state
+and does not drive the stereo split law.
 
 ## Channel names
 
@@ -231,14 +239,18 @@ Fader fill uses `blue`. Balance thumb uses `primary`.
 ## Channel strip shells
 
 `ChannelStrip` in `strip.rs` is the review shell for one UCX II category.
-It reuses `VolumePair` / `VolumeFader`, meters, and stereo balance.
+It reuses `VolumePair` / `VolumeFader`, meters, and the horizontal
+−100…100 slider.
 
 A joined stereo pair is one strip:
 
 - Category label and pair name
 - Mute (`M`) and solo (`S`), with tooltips `Mute` and `Solo`
-- Stereo toggle, balance, meters, and the linked fader. Stereo and mono
-  keep the same meter, fader, and button spacing.
+- Stereo toggle, balance or output pan, meters, and the linked fader.
+  Stereo and mono keep the same meter, fader, and button spacing.
+- Output strips show `Pan` in that slider slot. Input and playback strips
+  show `Balance` while stereo, and keep an empty slot of the same height
+  when split.
 - The volume numeric box just below the slider. The box is 60 px wide so
   values such as `-50.0` fit.
 - Settings, EQ, and D stacked vertically just to the right of the slider.
@@ -309,13 +321,15 @@ The strip ends at the volume-box row. The main fader and meter travel is
 160 px. The strip volume box sits below the slider and is 60 px wide. The
 Settings pop-out uses the same height, with 110 px faders so Gain, FX
 Send / Return, and Volume cal fit. Gain and FX Send / Return boxes sit
-under their sliders and are 60 px wide. Stereo and balance stay on the
-strip and are not repeated in Settings.
+under their sliders and are 60 px wide. Stereo, balance, and output pan
+stay on the strip and are not repeated in Settings.
 dB fields reuse `VolumeFader`:
 
 - Input gain: Mic/Line 0…75 dB, Inst/Line and Analog 0…24 dB
 - FX Send on inputs and playback, FX Return on outputs: mixer scale
-- Volume cal on Analog and Phones outputs: −6…+6 dB
+- Volume cal on Analog and Phones outputs: −6.00…+6.00 dB, step 0.01.
+  The box is 52 px wide so values such as `-6.00` fit. The fader marks
+  only 0 dB.
 - EQ band gain: −20…+20 dB
 
 M/S Proc. and Phase R appear only while the strip is stereo. A mono strip
@@ -331,9 +345,15 @@ the input gain`.
 | Input Analog | Reflevel +13/+19, Gain, Autoset, FX Send, M/S Proc., Phase L/R |
 | Input digital | FX Send, M/S Proc., Phase L/R |
 | Playback | FX Send, Phase L/R, M/S Proc. |
-| Output Analog | Reflevel +4/+13/+19, FX Return, Phase L/R, Crossfeed, Volume cal |
-| Output Phones | Reflevel Low/High, FX Return, Phase L/R, Crossfeed, Volume cal |
+| Output Analog | Reflevel +4/+13/+19, FX Return, Phase L/R, Crossfeed 0…10, Volume cal |
+| Output Phones | Reflevel Low/High, FX Return, Phase L/R, Crossfeed 0…10, Volume cal |
 | Output digital | FX Return, Phase L/R |
+
+Output Analog 1/2, Phones 7/8, and ADAT 1/2 sit on the same `ui-test` row
+after Playback Analog 1/2. Each output strip has mute, the output-volume
+fader, and Pan. Analog and Phones Settings also show Reflevel, Crossfeed,
+and Volume cal. Digital outputs have no Reflevel, Crossfeed, or Volume
+cal. Output strips have no submix combo.
 
 Low Cut lives in the EQ panel on Input and Output. It has enable, then
 one line with the label `Slope` next to a dropdown with 6/12/18/24 dB/o

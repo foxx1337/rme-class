@@ -100,10 +100,20 @@ impl VolumeScale {
         }
     }
 
+    fn box_decimals(self) -> usize {
+        if self.step_db > 0.0 && self.step_db < 0.1 {
+            2
+        } else {
+            1
+        }
+    }
+
     /// Compact text for the fader's numeric box.
     pub fn format_box(self, db: f32) -> String {
         if self.is_neg_inf(db) {
             "-inf".to_string()
+        } else if self.box_decimals() == 2 {
+            format!("{:.2}", self.thumb_db(db))
         } else {
             format!("{:.1}", self.thumb_db(db))
         }
@@ -164,6 +174,15 @@ mod tests {
         assert_eq!(s.format(-12.3), "-12.3 dB");
         assert_eq!(s.format_box(0.0), "0.0");
         assert_eq!(s.format_box(f32::NEG_INFINITY), "-inf");
+        let cal = VolumeScale {
+            min_db: -6.0,
+            max_db: 6.0,
+            step_db: 0.01,
+            neg_inf_db: -100.0,
+        };
+        assert_eq!(cal.format_box(0.0), "0.00");
+        assert_eq!(cal.format_box(-6.0), "-6.00");
+        assert_eq!(cal.format_box(1.25), "1.25");
     }
 
     #[test]

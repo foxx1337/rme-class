@@ -24,9 +24,11 @@ pub enum BalanceEvent {
     Change(i16),
 }
 
-/// Stereo-only balance. Hidden when the pair is split to mono.
+/// Horizontal −100…100 control. Stereo strips use it as balance; output
+/// strips use it as pan, including after a pair is split to mono.
 pub struct BalanceControl {
     id: SharedString,
+    label: SharedString,
     value: i16,
     dragging: bool,
     track_bounds: Option<Bounds<Pixels>>,
@@ -39,11 +41,18 @@ impl BalanceControl {
     pub fn new(id: impl Into<SharedString>, value: i16, cx: &mut Context<Self>) -> Self {
         Self {
             id: id.into(),
+            label: "Balance".into(),
             value: clamp_balance(value),
             dragging: false,
             track_bounds: None,
             focus_handle: cx.focus_handle().tab_stop(true),
         }
+    }
+
+    /// Replace the caption above the track. Output strips use `Pan`.
+    pub fn label(mut self, label: impl Into<SharedString>) -> Self {
+        self.label = label.into();
+        self
     }
 
     pub fn value(&self) -> i16 {
@@ -156,7 +165,7 @@ impl Render for BalanceControl {
                     .text_xs()
                     .line_height(px(LABEL_LINE_HEIGHT))
                     .text_color(theme.muted_foreground)
-                    .child("Balance"),
+                    .child(self.label.clone()),
             )
             .child(
                 div()

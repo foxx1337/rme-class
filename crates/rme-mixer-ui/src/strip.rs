@@ -9,7 +9,7 @@ use gpui_kit::component::Sizable as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use crate::balance::BALANCE_HEIGHT;
+use crate::balance::{BalanceControl, BALANCE_HEIGHT};
 use crate::db::VolumeScale;
 use crate::dynamics::DynamicsPanel;
 use crate::eq::EqPanel;
@@ -157,6 +157,7 @@ struct StripChrome {
     settings: Entity<SettingsPanel>,
     eq: Option<Entity<EqPanel>>,
     dynamics: Option<Entity<DynamicsPanel>>,
+    pan: Option<Entity<BalanceControl>>,
     mute: bool,
     solo: bool,
     selected: bool,
@@ -179,10 +180,14 @@ impl StripChrome {
         let dynamics = category
             .has_eq_dyn()
             .then(|| cx.new(|cx| DynamicsPanel::new(format!("{id}-dyn"), window, cx)));
+        let pan = category
+            .is_output()
+            .then(|| cx.new(|cx| BalanceControl::new(format!("{id}-pan"), 0, cx).label("Pan")));
         Self {
             settings,
             eq,
             dynamics,
+            pan,
             mute: false,
             solo: false,
             selected: false,
@@ -306,6 +311,7 @@ impl ChannelStrip {
                     self.stereo.settings.clone(),
                     self.stereo.eq.clone(),
                     self.stereo.dynamics.clone(),
+                    self.stereo.pan.clone(),
                 ),
             ),
             StripSide::Left => (
@@ -319,6 +325,7 @@ impl ChannelStrip {
                     self.left.settings.clone(),
                     self.left.eq.clone(),
                     self.left.dynamics.clone(),
+                    self.left.pan.clone(),
                 ),
             ),
             StripSide::Right => (
@@ -332,10 +339,11 @@ impl ChannelStrip {
                     self.right.settings.clone(),
                     self.right.eq.clone(),
                     self.right.dynamics.clone(),
+                    self.right.pan.clone(),
                 ),
             ),
         };
-        let (mute, solo, selected, popout, settings, eq, dynamics) = chrome_snapshot;
+        let (mute, solo, selected, popout, settings, eq, dynamics, pan) = chrome_snapshot;
 
         let popout_buttons = div()
             .flex()
@@ -431,7 +439,9 @@ impl ChannelStrip {
                         }
                     })),
             )
-            .child(if stereo_checked {
+            .child(if let Some(pan) = pan {
+                pan.into_any_element()
+            } else if stereo_checked {
                 balance.into_any_element()
             } else {
                 div().h(BALANCE_SLOT).into_any_element()
@@ -643,5 +653,14 @@ mod tests {
         );
         assert!(StripCategory::OutputAnalog.has_output_trim());
         assert!(!StripCategory::OutputDigital.has_ms());
+        assert!(StripCategory::OutputAnalog.is_output());
+        assert!(StripCategory::OutputPhones.is_output());
+        assert!(StripCategory::OutputDigital.is_output());
+        assert!(!StripCategory::Playback.is_output());
+        assert_eq!(
+            StripCategory::OutputAnalog.reflevel_names(),
+            &["+4", "+13", "+19"]
+        );
+        assert!(!StripCategory::OutputDigital.has_output_trim());
     }
 }

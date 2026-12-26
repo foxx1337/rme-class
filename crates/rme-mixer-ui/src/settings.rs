@@ -16,6 +16,8 @@ use crate::strip::StripCategory;
 const SETTINGS_FADER_HEIGHT: Pixels = px(110.);
 /// Gain and FX boxes sit under the slider and fit values such as `-50.2`.
 const SETTINGS_BOX_WIDTH: Pixels = px(60.);
+/// Volume cal uses 0.01 dB, so the box must fit values such as `-6.00`.
+const VOLUME_CAL_BOX_WIDTH: Pixels = px(52.);
 
 fn gain_scale(max_db: f32) -> VolumeScale {
     VolumeScale {
@@ -93,6 +95,9 @@ impl SettingsPanel {
                 VolumeFader::new(format!("{id}-cal"), "Vol cal", 0.0, window, cx)
                     .scale(volume_cal_scale())
                     .height(SETTINGS_FADER_HEIGHT)
+                    .input_width(VOLUME_CAL_BOX_WIDTH)
+                    .marks(&[0.0])
+                    .sync_box(window, cx)
             })
         });
         let mut subscriptions = Vec::new();

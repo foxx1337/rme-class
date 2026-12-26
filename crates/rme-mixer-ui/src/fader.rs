@@ -103,6 +103,12 @@ impl VolumeFader {
         self
     }
 
+    /// Rewrite the numeric box from the current scale. Call after [`Self::scale`].
+    pub fn sync_box(mut self, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        self.write_input(window, cx);
+        self
+    }
+
     pub fn height(mut self, height: Pixels) -> Self {
         self.height = height;
         self
