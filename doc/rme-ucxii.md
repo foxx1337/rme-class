@@ -9,6 +9,12 @@ The crate does not speak OSC.
 Review the live mixer with:
 
 ```
+cargo run -p rme-mixer-ui --bin mixer
+```
+
+Dump a typed snapshot with:
+
+```
 cargo run -p rme-class -- --dump
 ```
 

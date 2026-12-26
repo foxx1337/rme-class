@@ -1,0 +1,289 @@
+//! Wired UCX II mixer window. Uses the approved strip and pop-out controls.
+
+use std::time::Duration;
+
+use gpui_kit::component::label::Label;
+use gpui_kit::component::select::{SearchableVec, Select, SelectEvent, SelectState};
+use gpui_kit::component::{ActiveTheme, IndexPath, Sizable as _};
+use gpui_kit::*;
+use rme_ucxii::{MeterDemand, UcxiiState};
+
+use crate::bind::{
+    category_for, live_from_snapshot, pair_names, submix_labels, submix_output_index,
+    writes_for_edit, RowKind,
+};
+use crate::config::{load as load_config, save as save_config, MixerConfig};
+use crate::host::{HostEvent, SessionHost};
+use crate::live::StripLive;
+use crate::strip::{ChannelStrip, ChannelStripEvent};
+
+struct RowStrip {
+    row: RowKind,
+    pair: usize,
+    strip: Entity<ChannelStrip>,
+    last: StripLive,
+}
+
+pub struct MixerApp {
+    strips: Vec<RowStrip>,
+    submix: Entity<SelectState<SearchableVec<&'static str>>>,
+    config: MixerConfig,
+    snapshot: Option<UcxiiState>,
+    status: SharedString,
+    host: SessionHost,
+    applying: bool,
+    pending_apply: bool,
+    persist_dirty: bool,
+    _subscriptions: Vec<Subscription>,
+    _poll: Task<()>,
+}
+
+impl MixerApp {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let config = load_config();
+        let mut strips = Vec::new();
+        for row in [RowKind::Input, RowKind::Playback, RowKind::Output] {
+            for pair in 0..row.pair_count() {
+                let (left, right) = pair_names(row, pair, None);
+                let stereo = match row {
+                    RowKind::Input => config.input_stereo[pair],
+                    RowKind::Playback => config.playback_stereo[pair],
+                    RowKind::Output => config.output_stereo[pair],
+                };
+                let category = category_for(row, pair);
+                let id = format!("{row:?}-{pair}");
+                let strip = cx.new(|cx| {
+                    ChannelStrip::new(id, category, left, right, stereo, 0.0, 0.0, window, cx)
+                });
+                strips.push(RowStrip {
+                    row,
+                    pair,
+                    strip,
+                    last: StripLive {
+                        stereo,
+                        ..StripLive::default()
+                    },
+                });
+            }
+        }
+
+        let labels = submix_labels();
+        let bus = (config.submix as usize / 2).min(labels.len().saturating_sub(1));
+        let submix = cx.new(|cx| {
+            SelectState::new(
+                SearchableVec::new(labels),
+                Some(IndexPath::new(bus)),
+                window,
+                cx,
+            )
+        });
+        let submix_observe = cx.subscribe(&submix, |this, _, event, cx| {
+            let SelectEvent::Confirm(value) = event;
+            if let Some(name) = value {
+                if let Some(index) = submix_labels().iter().position(|label| label == name) {
+                    this.config.submix = submix_output_index(index);
+                    this.persist_dirty = true;
+                    this.pending_apply = true;
+                    this.flush_config();
+                }
+            }
+            cx.notify();
+        });
+
+        let mut subscriptions = vec![submix_observe];
+        for (index, row) in strips.iter().enumerate() {
+            subscriptions.push(cx.subscribe(&row.strip, move |this, _, event, cx| {
+                this.on_strip_event(index, event, cx);
+            }));
+        }
+
+        let host = SessionHost::start();
+        host.set_meter_demand(MeterDemand {
+            channel_meters: true,
+            ..Default::default()
+        });
+
+        let poll = cx.spawn(async move |this, cx| loop {
+            cx.background_executor()
+                .timer(Duration::from_millis(40))
+                .await;
+            if this.update(cx, |this, cx| this.drain_host(cx)).is_err() {
+                break;
+            }
+        });
+
+        Self {
+            strips,
+            submix,
+            config,
+            snapshot: None,
+            status: "Looking for Fireface UCX II…".into(),
+            host,
+            applying: false,
+            pending_apply: false,
+            persist_dirty: false,
+            _subscriptions: subscriptions,
+            _poll: poll,
+        }
+    }
+
+    fn drain_host(&mut self, cx: &mut Context<Self>) {
+        for event in self.host.poll() {
+            match event {
+                HostEvent::Status(status) => {
+                    self.status = status.into();
+                }
+                HostEvent::Snapshot(snap) => {
+                    self.snapshot = Some(*snap);
+                    self.pending_apply = true;
+                }
+            }
+        }
+        if self.persist_dirty {
+            self.flush_config();
+        }
+        cx.notify();
+    }
+
+    fn apply_snapshot(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(snap) = self.snapshot.clone() else {
+            self.pending_apply = false;
+            return;
+        };
+        self.applying = true;
+        for row in &mut self.strips {
+            let mut live = live_from_snapshot(row.row, row.pair, &snap, &self.config);
+            let (left, right) = pair_names(row.row, row.pair, Some(&snap));
+            let mut controls = live.clone();
+            controls.peak_l = row.last.peak_l;
+            controls.peak_r = row.last.peak_r;
+            let peaks_changed = live.peak_l != row.last.peak_l || live.peak_r != row.last.peak_r;
+            let controls_changed = controls != row.last;
+            row.strip.update(cx, |strip, cx| {
+                strip.set_names(left, right, cx);
+                if controls_changed {
+                    strip.apply_live(&live, window, cx);
+                } else if peaks_changed {
+                    strip.set_peaks(live.peak_l, live.peak_r, cx);
+                }
+            });
+            if !controls_changed {
+                live.left_db = row.last.left_db;
+                live.right_db = row.last.right_db;
+            }
+            row.last = live;
+        }
+        self.applying = false;
+        self.pending_apply = false;
+        self.refresh_meter_demand(cx);
+    }
+
+    fn on_strip_event(&mut self, index: usize, event: &ChannelStripEvent, cx: &mut Context<Self>) {
+        if self.applying || !matches!(event, ChannelStripEvent::Edited) {
+            return;
+        }
+        let live = self.strips[index].strip.read(cx).live(cx);
+        let before = self.strips[index].last.clone();
+        self.refresh_meter_demand(cx);
+        if live == before {
+            return;
+        }
+        let writes = writes_for_edit(
+            self.strips[index].row,
+            self.strips[index].pair,
+            &before,
+            &live,
+            self.snapshot.as_ref(),
+            &mut self.config,
+        );
+        self.strips[index].last = live;
+        self.host.send_writes(writes);
+        self.persist_dirty = true;
+        cx.notify();
+    }
+
+    fn refresh_meter_demand(&self, cx: &App) {
+        let dynamics = self
+            .strips
+            .iter()
+            .any(|row| row.strip.read(cx).dynamics_open());
+        self.host.set_meter_demand(MeterDemand {
+            channel_meters: true,
+            dynamics_meters: dynamics,
+            autolevel_meters: dynamics,
+            durec_status: false,
+        });
+    }
+
+    fn flush_config(&mut self) {
+        if save_config(&self.config).is_ok() {
+            self.persist_dirty = false;
+        }
+    }
+
+    fn row_strips(&self, row: RowKind) -> impl Iterator<Item = Entity<ChannelStrip>> + '_ {
+        self.strips
+            .iter()
+            .filter(move |item| item.row == row)
+            .map(|item| item.strip.clone())
+    }
+}
+
+impl Render for MixerApp {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.pending_apply {
+            self.apply_snapshot(window, cx);
+        }
+        let theme = cx.theme();
+        div()
+            .flex()
+            .flex_col()
+            .size_full()
+            .gap_3()
+            .p_3()
+            .bg(theme.background)
+            .text_color(theme.foreground)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .child(Label::new("Fireface UCX II"))
+                    .child(Label::new(self.status.clone()).text_color(theme.muted_foreground)),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .child(Label::new("Submix"))
+                    .child(Select::new(&self.submix).small()),
+            )
+            .child(self.row_view("Input", RowKind::Input, theme.muted_foreground))
+            .child(self.row_view("Playback", RowKind::Playback, theme.muted_foreground))
+            .child(self.row_view("Output", RowKind::Output, theme.muted_foreground))
+    }
+}
+
+impl MixerApp {
+    fn row_view(
+        &self,
+        title: &'static str,
+        row: RowKind,
+        muted: gpui_kit::Hsla,
+    ) -> impl IntoElement {
+        div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(Label::new(title).text_color(muted))
+            .child(
+                div()
+                    .id(title)
+                    .flex()
+                    .gap_2()
+                    .overflow_x_scroll()
+                    .children(self.row_strips(row)),
+            )
+    }
+}

@@ -12,6 +12,7 @@ use gpui_kit::*;
 
 use crate::db::VolumeScale;
 use crate::fader::{VolumeFader, VolumeFaderEvent};
+use crate::live::SettingsValues;
 use crate::pair::VolumePair;
 use crate::strip::StripCategory;
 
@@ -264,6 +265,68 @@ impl SettingsPanel {
 
     fn stereo(&self, cx: &App) -> bool {
         self.pair.read(cx).volume().stereo
+    }
+
+    pub fn values(&self) -> SettingsValues {
+        SettingsValues {
+            phantom_48v: self.phantom_48v,
+            hi_z: self.hi_z,
+            autoset: self.autoset,
+            ms_proc: self.ms_proc,
+            phase_l: self.phase_l,
+            phase_r: self.phase_r,
+            reflevel: self.reflevel,
+            crossfeed: self.crossfeed,
+            width: self.width,
+            gain_db: self.gain_db,
+            fx_db: self.fx_db,
+            volume_cal_db: self.volume_cal_db,
+        }
+    }
+
+    pub fn apply(&mut self, values: SettingsValues, window: &mut Window, cx: &mut Context<Self>) {
+        self.phantom_48v = values.phantom_48v;
+        self.hi_z = values.hi_z;
+        self.autoset = values.autoset;
+        self.ms_proc = values.ms_proc;
+        self.phase_l = values.phase_l;
+        self.phase_r = values.phase_r;
+        self.reflevel = values.reflevel;
+        self.crossfeed = clamp_crossfeed(values.crossfeed);
+        self.width = clamp_width(values.width);
+        self.gain_db = values.gain_db;
+        self.fx_db = values.fx_db;
+        self.volume_cal_db = values.volume_cal_db;
+        if let Some(gain) = &self.gain {
+            gain.update(cx, |fader, cx| {
+                fader.set_value_db(values.gain_db, window, cx)
+            });
+        }
+        self.fx
+            .update(cx, |fader, cx| fader.set_value_db(values.fx_db, window, cx));
+        if let Some(cal) = &self.volume_cal {
+            cal.update(cx, |fader, cx| {
+                fader.set_value_db(values.volume_cal_db, window, cx)
+            });
+        }
+        if let Some(select) = &self.reflevel_select {
+            select.update(cx, |select, cx| {
+                select.set_selected_index(Some(IndexPath::new(self.reflevel)), window, cx);
+            });
+        }
+        if let Some(slider) = &self.crossfeed_slider {
+            slider.update(cx, |slider, cx| {
+                slider.set_value(self.crossfeed as f32, window, cx);
+            });
+        }
+        self.write_crossfeed_input(window, cx);
+        if let Some(slider) = &self.width_slider {
+            slider.update(cx, |slider, cx| {
+                slider.set_value(self.width as f32, window, cx);
+            });
+        }
+        self.write_width_input(window, cx);
+        cx.notify();
     }
 
     fn xfeed_enabled(&self, cx: &App) -> bool {

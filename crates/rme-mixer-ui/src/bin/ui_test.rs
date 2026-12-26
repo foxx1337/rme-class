@@ -180,6 +180,7 @@ impl UiTest {
                                 }
                             };
                         }
+                        ChannelStripEvent::Edited => {}
                     }
                     cx.notify();
                 })

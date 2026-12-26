@@ -7,11 +7,23 @@ This note records the current behavior of the reusable gpui-kit controls in
 cargo run -p rme-mixer-ui --bin ui-test
 ```
 
-The full mixer window is a later step. `ui-test` feeds fake fader values and
-fake meter peaks. It does not talk to the UCX II crate. The current review
-shows one channel-strip shell per UCX II category on a single row, with the
-output strips after the playback strip, and one global Submix control for
-the selected output.
+`ui-test` feeds fake fader values and fake meter peaks. It does not talk to
+the UCX II crate. The current review shows one channel-strip shell per UCX
+II category on a single row, with the output strips after the playback
+strip, and one global Submix control for the selected output.
+
+The wired mixer window uses the same approved strips and pop-outs:
+
+```
+cargo run -p rme-mixer-ui --bin mixer
+```
+
+It opens the first Fireface UCX II, shows connection status in the chrome,
+and retries after disconnect. Input and playback faders write mix sends to
+the selected Submix. Output faders write output volume. Channel meters run
+while the mixer window is open. Dynamics and Auto Level meters are
+requested only while a D pop-out is open. UI-only choices persist in
+`$XDG_CONFIG_HOME/rme-mixer/ui.toml`, or `~/.config/rme-mixer/ui.toml`.
 
 ## Fader range
 

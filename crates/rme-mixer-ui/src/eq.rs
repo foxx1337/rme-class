@@ -12,6 +12,7 @@ use gpui_kit::*;
 
 use crate::db::VolumeScale;
 use crate::fader::{VolumeFader, VolumeFaderEvent, INPUT_WIDTH, TRACK_HIT_WIDTH};
+use crate::live::EqValues;
 use crate::strip::StripCategory;
 
 const LOWCUT_SLOPES: [&str; 4] = ["6 dB/o", "12 dB/o", "18 dB/o", "24 dB/o"];
@@ -263,6 +264,52 @@ impl EqPanel {
             slope,
             _subscriptions: subscriptions,
         }
+    }
+
+    pub fn values(&self) -> EqValues {
+        EqValues {
+            eq: self.eq,
+            band_type: self.band_type,
+            gain_db: [
+                self.bands[0].gain_db,
+                self.bands[1].gain_db,
+                self.bands[2].gain_db,
+            ],
+            freq: [self.bands[0].freq, self.bands[1].freq, self.bands[2].freq],
+            q: [self.bands[0].q, self.bands[1].q, self.bands[2].q],
+            lowcut: self.lowcut,
+            lowcut_slope: self.lowcut_slope,
+            lowcut_freq: self.lowcut_freq,
+        }
+    }
+
+    pub fn apply(&mut self, values: EqValues, window: &mut Window, cx: &mut Context<Self>) {
+        self.eq = values.eq;
+        self.lowcut = values.lowcut;
+        self.lowcut_slope = values.lowcut_slope.min(3);
+        self.lowcut_freq = values.lowcut_freq.clamp(20, 500);
+        for band in 0..3 {
+            self.band_type[band] = values.band_type[band].min(3);
+            self.bands[band].kind = filter_type(band, self.band_type[band]);
+            self.bands[band].gain_db = values.gain_db[band];
+            self.bands[band].freq = values.freq[band].clamp(20.0, 20000.0);
+            self.bands[band].q = values.q[band].clamp(0.4, 9.9);
+            self.gains[band].update(cx, |fader, cx| {
+                fader.set_disabled(!self.eq, cx);
+                fader.set_value_db(self.bands[band].gain_db, window, cx);
+            });
+            let freq = format!("{:.0}", self.bands[band].freq);
+            self.freqs[band].update(cx, |input, cx| input.set_value(freq, window, cx));
+            let q = format!("{:.1}", self.bands[band].q);
+            self.qs[band].update(cx, |input, cx| input.set_value(q, window, cx));
+        }
+        self.slope.update(cx, |select, cx| {
+            select.set_selected_index(Some(IndexPath::new(self.lowcut_slope)), window, cx);
+        });
+        let freq = self.lowcut_freq.to_string();
+        self.lowcut_freq_input
+            .update(cx, |input, cx| input.set_value(freq, window, cx));
+        cx.notify();
     }
 
     fn on_freq_input(

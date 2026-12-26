@@ -7,6 +7,8 @@ use gpui_kit::component::ActiveTheme;
 use gpui_kit::component::Sizable as _;
 use gpui_kit::*;
 
+use crate::live::DynamicsValues;
+
 const BOX_WIDTH: Pixels = px(52.);
 const SLIDER_WIDTH: Pixels = px(120.);
 const LABEL_WIDTH: Pixels = px(88.);
@@ -199,6 +201,45 @@ impl DynamicsPanel {
 
     fn set_dynamics(&mut self, on: bool, cx: &mut Context<Self>) {
         self.dynamics = on;
+        cx.notify();
+    }
+
+    pub fn values(&self) -> DynamicsValues {
+        DynamicsValues {
+            dynamics: self.dynamics,
+            autolevel: self.autolevel,
+            gain_db: self.dynamics_params[0].value,
+            attack: self.dynamics_params[1].value,
+            release: self.dynamics_params[2].value,
+            comp_thres_db: self.dynamics_params[3].value,
+            comp_ratio: self.dynamics_params[4].value,
+            exp_thres_db: self.dynamics_params[5].value,
+            exp_ratio: self.dynamics_params[6].value,
+            max_gain_db: self.autolevel_params[0].value,
+            headroom_db: self.autolevel_params[1].value,
+            rise_time: self.autolevel_params[2].value,
+        }
+    }
+
+    pub fn apply(&mut self, values: DynamicsValues, window: &mut Window, cx: &mut Context<Self>) {
+        self.dynamics = values.dynamics;
+        self.autolevel = values.autolevel;
+        let dynamics = [
+            values.gain_db,
+            values.attack,
+            values.release,
+            values.comp_thres_db,
+            values.comp_ratio,
+            values.exp_thres_db,
+            values.exp_ratio,
+        ];
+        let autolevel = [values.max_gain_db, values.headroom_db, values.rise_time];
+        for (index, value) in dynamics.into_iter().enumerate() {
+            self.set_param(true, index, value, window, cx);
+        }
+        for (index, value) in autolevel.into_iter().enumerate() {
+            self.set_param(false, index, value, window, cx);
+        }
         cx.notify();
     }
 

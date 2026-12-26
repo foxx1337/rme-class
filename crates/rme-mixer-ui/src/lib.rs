@@ -1,21 +1,28 @@
-//! Reusable gpui-kit mixer controls. The full UCX II mixer is a later step.
+//! Reusable gpui-kit mixer controls and the wired UCX II mixer window.
 
 pub mod balance;
+pub mod bind;
+pub mod config;
 pub mod db;
 pub mod dynamics;
 pub mod eq;
 pub mod fader;
+pub mod host;
+pub mod live;
 pub mod meter;
+pub mod mixer;
 pub mod pair;
 pub mod settings;
 pub mod stereo;
 pub mod strip;
 
 pub use balance::{clamp_balance, format_balance, BalanceControl, BalanceEvent};
+pub use config::{config_path, load as load_config, save as save_config, MixerConfig};
 pub use db::{VolumeScale, MIX_MAX_DB, MIX_MIN_DB, MIX_NEG_INF_DB, MIX_STEP_DB};
 pub use dynamics::DynamicsPanel;
 pub use eq::EqPanel;
 pub use fader::{VolumeFader, VolumeFaderEvent};
+pub use live::{DynamicsValues, EqValues, SettingsValues, StripLive};
 pub use meter::{clamp_peak, LevelMeter, MeterPair};
 pub use pair::{mixer_pair, stereo_pair_name, VolumePair, VolumePairEvent};
 pub use settings::SettingsPanel;

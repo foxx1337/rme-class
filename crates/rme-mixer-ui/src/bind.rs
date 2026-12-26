@@ -1,0 +1,991 @@
+//! Map crate snapshots onto approved strip controls and write edits back.
+
+use rme_ucxii::{ChannelFx, Control, MixSend, MixSource, Target, UcxiiState, Value, OUTPUTS};
+
+use crate::config::MixerConfig;
+use crate::live::{DynamicsValues, EqValues, SettingsValues, StripLive};
+use crate::strip::StripCategory;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RowKind {
+    Input,
+    Playback,
+    Output,
+}
+
+impl RowKind {
+    pub fn pair_count(self) -> usize {
+        10
+    }
+
+    pub fn channel_base(self, pair: usize) -> usize {
+        pair * 2
+    }
+}
+
+pub fn category_for(row: RowKind, pair: usize) -> StripCategory {
+    let index = pair * 2;
+    match row {
+        RowKind::Input => StripCategory::for_input(index),
+        RowKind::Playback => StripCategory::Playback,
+        RowKind::Output => StripCategory::for_output(index),
+    }
+}
+
+pub fn pair_names(row: RowKind, pair: usize, snap: Option<&UcxiiState>) -> (String, String) {
+    let left = pair * 2;
+    let right = left + 1;
+    match row {
+        RowKind::Input => (
+            channel_name(snap.map(|s| s.inputs[left].name.as_str()), || {
+                rme_ucxii::input_info(left)
+                    .map(|info| info.name.to_string())
+                    .unwrap_or_else(|_| format!("In {}", left + 1))
+            }),
+            channel_name(snap.map(|s| s.inputs[right].name.as_str()), || {
+                rme_ucxii::input_info(right)
+                    .map(|info| info.name.to_string())
+                    .unwrap_or_else(|_| format!("In {}", right + 1))
+            }),
+        ),
+        RowKind::Playback | RowKind::Output => (
+            channel_name(snap.map(|s| s.outputs[left].name.as_str()), || {
+                rme_ucxii::output_info(left)
+                    .map(|info| info.name.to_string())
+                    .unwrap_or_else(|_| format!("Out {}", left + 1))
+            }),
+            channel_name(snap.map(|s| s.outputs[right].name.as_str()), || {
+                rme_ucxii::output_info(right)
+                    .map(|info| info.name.to_string())
+                    .unwrap_or_else(|_| format!("Out {}", right + 1))
+            }),
+        ),
+    }
+}
+
+fn channel_name(live: Option<&str>, fallback: impl FnOnce() -> String) -> String {
+    match live {
+        Some(name) if !name.is_empty() => name.to_string(),
+        _ => fallback(),
+    }
+}
+
+pub fn live_from_snapshot(
+    row: RowKind,
+    pair: usize,
+    snap: &UcxiiState,
+    config: &MixerConfig,
+) -> StripLive {
+    let left = pair * 2;
+    let right = left + 1;
+    let submix = config.submix.min((OUTPUTS - 1) as u8);
+    let mut live = StripLive::default();
+    match row {
+        RowKind::Input => {
+            let a = &snap.inputs[left];
+            let b = &snap.inputs[right];
+            let send_l = snap.mix_send(submix, MixSource::Input(left as u8));
+            let send_r = snap.mix_send(submix, MixSource::Input(right as u8));
+            live.stereo = a.stereo;
+            live.mute_l = a.mute;
+            live.mute_r = b.mute;
+            live.solo_l = config.input_solo[left];
+            live.solo_r = config.input_solo[right];
+            live.left_db = if a.stereo { send_l.db } else { send_l.db };
+            live.right_db = send_r.db;
+            live.balance = send_l.pan;
+            live.peak_l = snap.input_meters[left].peak_db;
+            live.peak_r = snap.input_meters[right].peak_db;
+            live.settings_stereo = input_settings(a, b, a.width);
+            live.settings_l = input_settings(a, a, a.width);
+            live.settings_r = input_settings(b, b, b.width);
+            live.eq_stereo = eq_from_fx(&a.fx);
+            live.eq_l = eq_from_fx(&a.fx);
+            live.eq_r = eq_from_fx(&b.fx);
+            live.dynamics_stereo = dynamics_from_fx(&a.fx);
+            live.dynamics_l = dynamics_from_fx(&a.fx);
+            live.dynamics_r = dynamics_from_fx(&b.fx);
+        }
+        RowKind::Playback => {
+            let a = &snap.playbacks[left];
+            let b = &snap.playbacks[right];
+            let send_l = snap.mix_send(submix, MixSource::Playback(left as u8));
+            let send_r = snap.mix_send(submix, MixSource::Playback(right as u8));
+            live.stereo = config.playback_stereo[pair];
+            live.mute_l = config.playback_mute[left] || a.mute;
+            live.mute_r = config.playback_mute[right] || b.mute;
+            live.solo_l = config.playback_solo[left];
+            live.solo_r = config.playback_solo[right];
+            live.left_db = send_l.db;
+            live.right_db = send_r.db;
+            live.balance = send_l.pan;
+            live.peak_l = snap.playback_meters[left].peak_db;
+            live.peak_r = snap.playback_meters[right].peak_db;
+            live.settings_stereo = playback_settings(a.width);
+            live.settings_l = playback_settings(a.width);
+            live.settings_r = playback_settings(b.width);
+        }
+        RowKind::Output => {
+            let a = &snap.outputs[left];
+            let b = &snap.outputs[right];
+            live.stereo = a.stereo;
+            live.mute_l = a.mute;
+            live.mute_r = b.mute;
+            live.solo_l = config.output_solo[left];
+            live.solo_r = config.output_solo[right];
+            live.left_db = a.volume_db;
+            live.right_db = b.volume_db;
+            live.balance = a.pan;
+            live.pan_l = a.pan;
+            live.pan_r = b.pan;
+            live.peak_l = snap.output_meters[left].peak_db;
+            live.peak_r = snap.output_meters[right].peak_db;
+            live.settings_stereo = output_settings(a, b, config.output_width[left]);
+            live.settings_l = output_settings(a, a, config.output_width[left]);
+            live.settings_r = output_settings(b, b, config.output_width[right]);
+            live.eq_stereo = eq_from_fx(&a.fx);
+            live.eq_l = eq_from_fx(&a.fx);
+            live.eq_r = eq_from_fx(&b.fx);
+            live.dynamics_stereo = dynamics_from_fx(&a.fx);
+            live.dynamics_l = dynamics_from_fx(&a.fx);
+            live.dynamics_r = dynamics_from_fx(&b.fx);
+        }
+    }
+    live
+}
+
+fn input_settings(
+    left: &rme_ucxii::InputStrip,
+    right: &rme_ucxii::InputStrip,
+    width: i16,
+) -> SettingsValues {
+    SettingsValues {
+        phantom_48v: left.phantom_48v.unwrap_or(false),
+        hi_z: left.hi_z.unwrap_or(false),
+        autoset: left.autoset.unwrap_or(false),
+        ms_proc: left.ms_proc,
+        phase_l: left.phase,
+        phase_r: right.phase,
+        reflevel: left.reflevel.unwrap_or(0).max(0) as usize,
+        width,
+        gain_db: left.gain_db.unwrap_or(0.0),
+        fx_db: left.fx_send_db,
+        ..SettingsValues::default()
+    }
+}
+
+fn playback_settings(width: i16) -> SettingsValues {
+    SettingsValues {
+        width,
+        fx_db: 0.0,
+        ..SettingsValues::default()
+    }
+}
+
+fn output_settings(
+    left: &rme_ucxii::OutputStrip,
+    right: &rme_ucxii::OutputStrip,
+    width: i16,
+) -> SettingsValues {
+    SettingsValues {
+        phase_l: left.phase,
+        phase_r: right.phase,
+        reflevel: left.reflevel.unwrap_or(0).max(0) as usize,
+        crossfeed: left.crossfeed,
+        width,
+        fx_db: left.fx_return_db,
+        volume_cal_db: left.volume_cal_db,
+        ..SettingsValues::default()
+    }
+}
+
+fn eq_from_fx(fx: &ChannelFx) -> EqValues {
+    EqValues {
+        eq: fx.eq,
+        band_type: [
+            fx.eq_band1_type.max(0) as usize,
+            0,
+            fx.eq_band3_type.max(0) as usize,
+        ],
+        gain_db: [
+            fx.eq_band1_gain_db,
+            fx.eq_band2_gain_db,
+            fx.eq_band3_gain_db,
+        ],
+        freq: [
+            fx.eq_band1_freq as f32,
+            fx.eq_band2_freq as f32,
+            fx.eq_band3_freq as f32,
+        ],
+        q: [fx.eq_band1_q, fx.eq_band2_q, fx.eq_band3_q],
+        lowcut: fx.lowcut,
+        lowcut_slope: fx.lowcut_slope.max(0) as usize,
+        lowcut_freq: fx.lowcut_freq,
+    }
+}
+
+fn dynamics_from_fx(fx: &ChannelFx) -> DynamicsValues {
+    DynamicsValues {
+        dynamics: fx.dynamics,
+        autolevel: fx.autolevel,
+        gain_db: fx.dynamics_gain_db,
+        attack: fx.dynamics_attack as f32,
+        release: fx.dynamics_release as f32,
+        comp_thres_db: fx.dynamics_comp_thres_db,
+        comp_ratio: fx.dynamics_comp_ratio,
+        exp_thres_db: fx.dynamics_exp_thres_db,
+        exp_ratio: fx.dynamics_exp_ratio,
+        max_gain_db: fx.autolevel_max_gain_db,
+        headroom_db: fx.autolevel_headroom_db,
+        rise_time: fx.autolevel_rise_time,
+    }
+}
+
+#[derive(Clone, Debug)]
+pub enum WriteOp {
+    Set {
+        ctl: Control,
+        target: Target,
+        value: Value,
+    },
+    Mix {
+        output: u8,
+        source: MixSource,
+        send: MixSend,
+    },
+    Stereo {
+        output_bus: bool,
+        pair: u8,
+        stereo: bool,
+    },
+}
+
+pub fn writes_for_edit(
+    row: RowKind,
+    pair: usize,
+    before: &StripLive,
+    after: &StripLive,
+    snap: Option<&UcxiiState>,
+    config: &mut MixerConfig,
+) -> Vec<WriteOp> {
+    let left = (pair * 2) as u8;
+    let right = left + 1;
+    let mut writes = Vec::new();
+    match row {
+        RowKind::Input => {
+            if before.stereo != after.stereo {
+                writes.push(WriteOp::Stereo {
+                    output_bus: false,
+                    pair: left,
+                    stereo: after.stereo,
+                });
+                config.input_stereo[pair] = after.stereo;
+            }
+            push_mute_solo_input(left, before, after, config, &mut writes);
+            push_mix_faders(
+                config.submix,
+                MixSource::Input(left),
+                MixSource::Input(right),
+                before,
+                after,
+                snap,
+                &mut writes,
+            );
+            push_input_settings(left, right, before, after, &mut writes);
+            push_fx(
+                Target::Input(left),
+                Target::Input(right),
+                before,
+                after,
+                &mut writes,
+            );
+        }
+        RowKind::Playback => {
+            if before.stereo != after.stereo {
+                config.playback_stereo[pair] = after.stereo;
+            }
+            config.playback_mute[left as usize] = after.mute_l;
+            config.playback_mute[right as usize] = after.mute_r;
+            config.playback_solo[left as usize] = after.solo_l;
+            config.playback_solo[right as usize] = after.solo_r;
+            push_mix_faders(
+                config.submix,
+                MixSource::Playback(left),
+                MixSource::Playback(right),
+                before,
+                after,
+                snap,
+                &mut writes,
+            );
+        }
+        RowKind::Output => {
+            if before.stereo != after.stereo {
+                writes.push(WriteOp::Stereo {
+                    output_bus: true,
+                    pair: left,
+                    stereo: after.stereo,
+                });
+                config.output_stereo[pair] = after.stereo;
+            }
+            push_output_mute_solo(left, before, after, config, &mut writes);
+            if after.stereo {
+                if before.left_db != after.left_db {
+                    writes.push(set_f32(
+                        Control::OutputVolume,
+                        Target::Output(left),
+                        after.left_db,
+                    ));
+                    writes.push(set_f32(
+                        Control::OutputVolume,
+                        Target::Output(right),
+                        after.left_db,
+                    ));
+                }
+                if before.pan_l != after.pan_l {
+                    writes.push(set_i32(
+                        Control::OutputPan,
+                        Target::Output(left),
+                        after.pan_l,
+                    ));
+                    writes.push(set_i32(
+                        Control::OutputPan,
+                        Target::Output(right),
+                        after.pan_l,
+                    ));
+                }
+            } else {
+                if before.left_db != after.left_db {
+                    writes.push(set_f32(
+                        Control::OutputVolume,
+                        Target::Output(left),
+                        after.left_db,
+                    ));
+                }
+                if before.right_db != after.right_db {
+                    writes.push(set_f32(
+                        Control::OutputVolume,
+                        Target::Output(right),
+                        after.right_db,
+                    ));
+                }
+                if before.pan_l != after.pan_l {
+                    writes.push(set_i32(
+                        Control::OutputPan,
+                        Target::Output(left),
+                        after.pan_l,
+                    ));
+                }
+                if before.pan_r != after.pan_r {
+                    writes.push(set_i32(
+                        Control::OutputPan,
+                        Target::Output(right),
+                        after.pan_r,
+                    ));
+                }
+            }
+            push_output_settings(left, right, before, after, config, &mut writes);
+            push_fx(
+                Target::Output(left),
+                Target::Output(right),
+                before,
+                after,
+                &mut writes,
+            );
+        }
+    }
+    writes
+}
+
+fn push_mute_solo_input(
+    left: u8,
+    before: &StripLive,
+    after: &StripLive,
+    config: &mut MixerConfig,
+    writes: &mut Vec<WriteOp>,
+) {
+    let right = left + 1;
+    if before.mute_l != after.mute_l {
+        writes.push(set_bool(
+            Control::InputMute,
+            Target::Input(left),
+            after.mute_l,
+        ));
+    }
+    if !after.stereo && before.mute_r != after.mute_r {
+        writes.push(set_bool(
+            Control::InputMute,
+            Target::Input(right),
+            after.mute_r,
+        ));
+    }
+    config.input_solo[left as usize] = after.solo_l;
+    config.input_solo[right as usize] = after.solo_r;
+}
+
+fn push_output_mute_solo(
+    left: u8,
+    before: &StripLive,
+    after: &StripLive,
+    config: &mut MixerConfig,
+    writes: &mut Vec<WriteOp>,
+) {
+    let right = left + 1;
+    if before.mute_l != after.mute_l {
+        writes.push(set_bool(
+            Control::OutputMute,
+            Target::Output(left),
+            after.mute_l,
+        ));
+        if after.stereo {
+            writes.push(set_bool(
+                Control::OutputMute,
+                Target::Output(right),
+                after.mute_l,
+            ));
+        }
+    }
+    if !after.stereo && before.mute_r != after.mute_r {
+        writes.push(set_bool(
+            Control::OutputMute,
+            Target::Output(right),
+            after.mute_r,
+        ));
+    }
+    config.output_solo[left as usize] = after.solo_l;
+    config.output_solo[right as usize] = after.solo_r;
+}
+
+fn push_mix_faders(
+    output: u8,
+    left_src: MixSource,
+    right_src: MixSource,
+    before: &StripLive,
+    after: &StripLive,
+    snap: Option<&UcxiiState>,
+    writes: &mut Vec<WriteOp>,
+) {
+    let width_l = snap
+        .map(|s| s.mix_send(output, left_src).width)
+        .unwrap_or(100);
+    let width_r = snap
+        .map(|s| s.mix_send(output, right_src).width)
+        .unwrap_or(100);
+    if after.stereo {
+        if before.left_db != after.left_db || before.balance != after.balance {
+            writes.push(WriteOp::Mix {
+                output,
+                source: left_src,
+                send: MixSend {
+                    db: after.left_db,
+                    pan: after.balance,
+                    width: width_l,
+                },
+            });
+        }
+    } else {
+        if before.left_db != after.left_db {
+            writes.push(WriteOp::Mix {
+                output,
+                source: left_src,
+                send: MixSend {
+                    db: after.left_db,
+                    pan: 0,
+                    width: width_l,
+                },
+            });
+        }
+        if before.right_db != after.right_db {
+            writes.push(WriteOp::Mix {
+                output,
+                source: right_src,
+                send: MixSend {
+                    db: after.right_db,
+                    pan: 0,
+                    width: width_r,
+                },
+            });
+        }
+    }
+}
+
+fn push_input_settings(
+    left: u8,
+    right: u8,
+    before: &StripLive,
+    after: &StripLive,
+    writes: &mut Vec<WriteOp>,
+) {
+    let (prev, next, target_r) = if after.stereo {
+        (&before.settings_stereo, &after.settings_stereo, right)
+    } else {
+        (&before.settings_l, &after.settings_l, left)
+    };
+    write_input_settings(left, target_r, prev, next, after.stereo, writes);
+    if !after.stereo && before.settings_r != after.settings_r {
+        write_input_settings(
+            right,
+            right,
+            &before.settings_r,
+            &after.settings_r,
+            false,
+            writes,
+        );
+    }
+}
+
+fn write_input_settings(
+    left: u8,
+    right: u8,
+    before: &SettingsValues,
+    after: &SettingsValues,
+    stereo: bool,
+    writes: &mut Vec<WriteOp>,
+) {
+    if before.phantom_48v != after.phantom_48v {
+        writes.push(set_bool(
+            Control::Input48v,
+            Target::Input(left),
+            after.phantom_48v,
+        ));
+    }
+    if before.hi_z != after.hi_z {
+        writes.push(set_bool(Control::InputHiz, Target::Input(left), after.hi_z));
+    }
+    if before.autoset != after.autoset {
+        writes.push(set_bool(
+            Control::InputAutoset,
+            Target::Input(left),
+            after.autoset,
+        ));
+    }
+    if before.gain_db != after.gain_db {
+        writes.push(set_f32(
+            Control::InputGain,
+            Target::Input(left),
+            after.gain_db,
+        ));
+        if stereo {
+            writes.push(set_f32(
+                Control::InputGain,
+                Target::Input(right),
+                after.gain_db,
+            ));
+        }
+    }
+    if before.fx_db != after.fx_db {
+        writes.push(set_f32(
+            Control::InputFxSend,
+            Target::Input(left),
+            after.fx_db,
+        ));
+        if stereo {
+            writes.push(set_f32(
+                Control::InputFxSend,
+                Target::Input(right),
+                after.fx_db,
+            ));
+        }
+    }
+    if before.reflevel != after.reflevel {
+        writes.push(set_i32(
+            Control::InputReflevel,
+            Target::Input(left),
+            after.reflevel as i16,
+        ));
+    }
+    if before.ms_proc != after.ms_proc {
+        writes.push(set_bool(
+            Control::InputMsProc,
+            Target::Input(left),
+            after.ms_proc,
+        ));
+    }
+    if before.phase_l != after.phase_l {
+        writes.push(set_bool(
+            Control::InputPhase,
+            Target::Input(left),
+            after.phase_l,
+        ));
+    }
+    if stereo && before.phase_r != after.phase_r {
+        writes.push(set_bool(
+            Control::InputPhase,
+            Target::Input(right),
+            after.phase_r,
+        ));
+    }
+}
+
+fn push_output_settings(
+    left: u8,
+    right: u8,
+    before: &StripLive,
+    after: &StripLive,
+    config: &mut MixerConfig,
+    writes: &mut Vec<WriteOp>,
+) {
+    let (prev, next) = if after.stereo {
+        (&before.settings_stereo, &after.settings_stereo)
+    } else {
+        (&before.settings_l, &after.settings_l)
+    };
+    write_output_settings(left, right, prev, next, after.stereo, writes);
+    if after.stereo {
+        config.output_width[left as usize] = next.width;
+        config.output_width[right as usize] = next.width;
+    } else {
+        config.output_width[left as usize] = after.settings_l.width;
+        if before.settings_r != after.settings_r {
+            write_output_settings(
+                right,
+                right,
+                &before.settings_r,
+                &after.settings_r,
+                false,
+                writes,
+            );
+            config.output_width[right as usize] = after.settings_r.width;
+        }
+    }
+}
+
+fn write_output_settings(
+    left: u8,
+    right: u8,
+    before: &SettingsValues,
+    after: &SettingsValues,
+    stereo: bool,
+    writes: &mut Vec<WriteOp>,
+) {
+    if before.fx_db != after.fx_db {
+        writes.push(set_f32(
+            Control::OutputFxReturn,
+            Target::Output(left),
+            after.fx_db,
+        ));
+        if stereo {
+            writes.push(set_f32(
+                Control::OutputFxReturn,
+                Target::Output(right),
+                after.fx_db,
+            ));
+        }
+    }
+    if before.reflevel != after.reflevel {
+        writes.push(set_i32(
+            Control::OutputReflevel,
+            Target::Output(left),
+            after.reflevel as i16,
+        ));
+        if stereo {
+            writes.push(set_i32(
+                Control::OutputReflevel,
+                Target::Output(right),
+                after.reflevel as i16,
+            ));
+        }
+    }
+    if before.crossfeed != after.crossfeed {
+        writes.push(set_i32(
+            Control::OutputCrossfeed,
+            Target::Output(left),
+            after.crossfeed,
+        ));
+    }
+    if before.volume_cal_db != after.volume_cal_db {
+        writes.push(set_f32(
+            Control::OutputVolumeCal,
+            Target::Output(left),
+            after.volume_cal_db,
+        ));
+    }
+    if before.phase_l != after.phase_l {
+        writes.push(set_bool(
+            Control::OutputPhase,
+            Target::Output(left),
+            after.phase_l,
+        ));
+    }
+    if stereo && before.phase_r != after.phase_r {
+        writes.push(set_bool(
+            Control::OutputPhase,
+            Target::Output(right),
+            after.phase_r,
+        ));
+    }
+}
+
+fn push_fx(
+    left: Target,
+    right: Target,
+    before: &StripLive,
+    after: &StripLive,
+    writes: &mut Vec<WriteOp>,
+) {
+    if after.stereo {
+        write_fx(
+            left,
+            &before.eq_stereo,
+            &after.eq_stereo,
+            &before.dynamics_stereo,
+            &after.dynamics_stereo,
+            writes,
+        );
+        write_fx(
+            right,
+            &before.eq_stereo,
+            &after.eq_stereo,
+            &before.dynamics_stereo,
+            &after.dynamics_stereo,
+            writes,
+        );
+    } else {
+        write_fx(
+            left,
+            &before.eq_l,
+            &after.eq_l,
+            &before.dynamics_l,
+            &after.dynamics_l,
+            writes,
+        );
+        write_fx(
+            right,
+            &before.eq_r,
+            &after.eq_r,
+            &before.dynamics_r,
+            &after.dynamics_r,
+            writes,
+        );
+    }
+}
+
+fn write_fx(
+    target: Target,
+    eq_before: &EqValues,
+    eq_after: &EqValues,
+    dyn_before: &DynamicsValues,
+    dyn_after: &DynamicsValues,
+    writes: &mut Vec<WriteOp>,
+) {
+    if eq_before.eq != eq_after.eq {
+        writes.push(set_bool(Control::Eq, target, eq_after.eq));
+    }
+    if eq_before.band_type[0] != eq_after.band_type[0] {
+        writes.push(set_i32(
+            Control::EqBand1Type,
+            target,
+            eq_after.band_type[0] as i16,
+        ));
+    }
+    if eq_before.band_type[2] != eq_after.band_type[2] {
+        writes.push(set_i32(
+            Control::EqBand3Type,
+            target,
+            eq_after.band_type[2] as i16,
+        ));
+    }
+    let gains = [
+        Control::EqBand1Gain,
+        Control::EqBand2Gain,
+        Control::EqBand3Gain,
+    ];
+    let freqs = [
+        Control::EqBand1Freq,
+        Control::EqBand2Freq,
+        Control::EqBand3Freq,
+    ];
+    let qs = [Control::EqBand1Q, Control::EqBand2Q, Control::EqBand3Q];
+    for i in 0..3 {
+        if eq_before.gain_db[i] != eq_after.gain_db[i] {
+            writes.push(set_f32(gains[i], target, eq_after.gain_db[i]));
+        }
+        if eq_before.freq[i] != eq_after.freq[i] {
+            writes.push(set_i32(freqs[i], target, eq_after.freq[i].round() as i16));
+        }
+        if eq_before.q[i] != eq_after.q[i] {
+            writes.push(set_f32(qs[i], target, eq_after.q[i]));
+        }
+    }
+    if eq_before.lowcut != eq_after.lowcut {
+        writes.push(set_bool(Control::Lowcut, target, eq_after.lowcut));
+    }
+    if eq_before.lowcut_slope != eq_after.lowcut_slope {
+        writes.push(set_i32(
+            Control::LowcutSlope,
+            target,
+            eq_after.lowcut_slope as i16,
+        ));
+    }
+    if eq_before.lowcut_freq != eq_after.lowcut_freq {
+        writes.push(set_i32(Control::LowcutFreq, target, eq_after.lowcut_freq));
+    }
+    if dyn_before.dynamics != dyn_after.dynamics {
+        writes.push(set_bool(Control::Dynamics, target, dyn_after.dynamics));
+    }
+    if dyn_before.autolevel != dyn_after.autolevel {
+        writes.push(set_bool(Control::Autolevel, target, dyn_after.autolevel));
+    }
+    if dyn_before.gain_db != dyn_after.gain_db {
+        writes.push(set_f32(Control::DynamicsGain, target, dyn_after.gain_db));
+    }
+    if dyn_before.attack != dyn_after.attack {
+        writes.push(set_i32(
+            Control::DynamicsAttack,
+            target,
+            dyn_after.attack.round() as i16,
+        ));
+    }
+    if dyn_before.release != dyn_after.release {
+        writes.push(set_i32(
+            Control::DynamicsRelease,
+            target,
+            dyn_after.release.round() as i16,
+        ));
+    }
+    if dyn_before.comp_thres_db != dyn_after.comp_thres_db {
+        writes.push(set_f32(
+            Control::DynamicsCompThres,
+            target,
+            dyn_after.comp_thres_db,
+        ));
+    }
+    if dyn_before.comp_ratio != dyn_after.comp_ratio {
+        writes.push(set_f32(
+            Control::DynamicsCompRatio,
+            target,
+            dyn_after.comp_ratio,
+        ));
+    }
+    if dyn_before.exp_thres_db != dyn_after.exp_thres_db {
+        writes.push(set_f32(
+            Control::DynamicsExpThres,
+            target,
+            dyn_after.exp_thres_db,
+        ));
+    }
+    if dyn_before.exp_ratio != dyn_after.exp_ratio {
+        writes.push(set_f32(
+            Control::DynamicsExpRatio,
+            target,
+            dyn_after.exp_ratio,
+        ));
+    }
+    if dyn_before.max_gain_db != dyn_after.max_gain_db {
+        writes.push(set_f32(
+            Control::AutolevelMaxGain,
+            target,
+            dyn_after.max_gain_db,
+        ));
+    }
+    if dyn_before.headroom_db != dyn_after.headroom_db {
+        writes.push(set_f32(
+            Control::AutolevelHeadroom,
+            target,
+            dyn_after.headroom_db,
+        ));
+    }
+    if dyn_before.rise_time != dyn_after.rise_time {
+        writes.push(set_f32(
+            Control::AutolevelRiseTime,
+            target,
+            dyn_after.rise_time,
+        ));
+    }
+}
+
+fn set_bool(ctl: Control, target: Target, value: bool) -> WriteOp {
+    WriteOp::Set {
+        ctl,
+        target,
+        value: Value::Bool(value),
+    }
+}
+
+fn set_i32(ctl: Control, target: Target, value: i16) -> WriteOp {
+    WriteOp::Set {
+        ctl,
+        target,
+        value: Value::Int(value as i32),
+    }
+}
+
+fn set_f32(ctl: Control, target: Target, value: f32) -> WriteOp {
+    WriteOp::Set {
+        ctl,
+        target,
+        value: Value::Float(value),
+    }
+}
+
+pub fn apply_write(session: &rme_ucxii::Session, op: &WriteOp) -> rme_ucxii::Result<()> {
+    match op {
+        WriteOp::Set { ctl, target, value } => session.set(*ctl, *target, value.clone()),
+        WriteOp::Mix {
+            output,
+            source,
+            send,
+        } => session.set_mix(*output, *source, *send),
+        WriteOp::Stereo {
+            output_bus,
+            pair,
+            stereo,
+        } => session.set_stereo(*output_bus, *pair, *stereo),
+    }
+}
+
+pub fn submix_labels() -> Vec<&'static str> {
+    vec![
+        "Analog 1/2",
+        "Analog 3/4",
+        "Analog 5/6",
+        "Phones 7/8",
+        "SPDIF",
+        "ADAT 1/2",
+        "ADAT 3/4",
+        "ADAT 5/6",
+        "ADAT 7/8",
+    ]
+}
+
+pub fn submix_output_index(pair_or_bus: usize) -> u8 {
+    (pair_or_bus * 2).min(OUTPUTS - 2) as u8
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{live_from_snapshot, writes_for_edit, RowKind};
+    use crate::config::MixerConfig;
+    use rme_ucxii::UcxiiState;
+
+    #[test]
+    fn input_live_uses_mix_send_and_mute() {
+        let mut snap = UcxiiState::new();
+        snap.inputs[0].mute = true;
+        snap.inputs[0].stereo = true;
+        snap.inputs[0].name = "Mic/Line 1".into();
+        let live = live_from_snapshot(RowKind::Input, 0, &snap, &MixerConfig::default());
+        assert!(live.mute_l);
+        assert!(live.stereo);
+    }
+
+    #[test]
+    fn output_volume_edit_writes_both_stereo_sides() {
+        let mut snap = UcxiiState::new();
+        snap.outputs[0].stereo = true;
+        snap.outputs[1].stereo = true;
+        let mut config = MixerConfig::default();
+        let before = live_from_snapshot(RowKind::Output, 0, &snap, &config);
+        let mut after = before.clone();
+        after.stereo = true;
+        after.left_db = -6.0;
+        let writes = writes_for_edit(
+            RowKind::Output,
+            0,
+            &before,
+            &after,
+            Some(&snap),
+            &mut config,
+        );
+        assert!(writes.len() >= 2);
+    }
+}

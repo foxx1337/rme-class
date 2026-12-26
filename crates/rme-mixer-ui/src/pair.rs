@@ -194,6 +194,23 @@ impl VolumePair {
         cx.notify();
     }
 
+    /// Apply hardware or mix levels without emitting a user edit.
+    pub fn apply_levels(
+        &mut self,
+        stereo: bool,
+        left_db: f32,
+        right_db: f32,
+        balance: i16,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.volume = StereoVolume::new(self.volume.scale, stereo, left_db, right_db);
+        self.balance
+            .update(cx, |control, cx| control.set_value(balance, cx));
+        self.sync_faders(window, cx);
+        cx.notify();
+    }
+
     pub fn set_stereo(&mut self, stereo: bool, window: &mut Window, cx: &mut Context<Self>) {
         if stereo {
             if !self.volume.stereo {
