@@ -14,10 +14,6 @@ path = "src/lib.rs"
 name = "ui-test"
 path = "src/bin/ui_test.rs"
 
-[[bin]]
-name = "mixer"
-path = "src/bin/mixer.rs"
-
 [dependencies]
 gpui-kit = "1.1.0"
 rme-ucxii = { path = "../rme-ucxii" }

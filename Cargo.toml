@@ -26,6 +26,7 @@ description = "RME class-compliant mixer control (Fireface UCX II first)"
 publish = false
 
 [dependencies]
+rme-mixer-ui = { path = "crates/rme-mixer-ui" }
 rme-ucxii = { path = "crates/rme-ucxii" }
 
 [[bin]]

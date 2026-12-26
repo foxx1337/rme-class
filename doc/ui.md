@@ -15,7 +15,8 @@ strip, and one global Submix control for the selected output.
 The wired mixer window uses the same approved strips and pop-outs:
 
 ```
-cargo run -p rme-mixer-ui --bin mixer
+cargo run -p rme-class
+cargo run -p rme-class -- --mixer
 ```
 
 It opens the first Fireface UCX II, shows connection status in the chrome,

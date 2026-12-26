@@ -16,4 +16,4 @@ Reusable volume faders live in [`rme-mixer-ui`](crates/rme-mixer-ui). Review the
 cargo run -p rme-mixer-ui --bin ui-test
 ```
 
-The full gpui mixer UI is a later step.
+`rme-class` with no arguments, or with `--mixer`, opens the mixer. `--list` lists matching MIDI ports. `--dump` prints a typed snapshot.

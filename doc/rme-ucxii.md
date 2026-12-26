@@ -9,7 +9,14 @@ The crate does not speak OSC.
 Review the live mixer with:
 
 ```
-cargo run -p rme-mixer-ui --bin mixer
+cargo run -p rme-class
+cargo run -p rme-class -- --mixer
+```
+
+List matching MIDI ports with:
+
+```
+cargo run -p rme-class -- --list
 ```
 
 Dump a typed snapshot with:
@@ -18,8 +25,9 @@ Dump a typed snapshot with:
 cargo run -p rme-class -- --dump
 ```
 
-Default `rme-class` only lists matching MIDI ports. `--dump` opens the first
-UCX II, waits for the refresh dump to settle, and prints the typed snapshot.
+Default `rme-class` opens the mixer. `--list` lists matching MIDI ports.
+`--dump` opens the first UCX II, waits for the refresh dump to settle, and
+prints the typed snapshot.
 
 ## Crate decisions
 

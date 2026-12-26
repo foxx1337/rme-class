@@ -1,10 +1,12 @@
-//! rme-class: list UCX II MIDI ports, or dump a typed snapshot.
+//! rme-class: mixer GUI, list UCX II MIDI ports, or dump a typed snapshot.
 
 use std::env;
 
 fn usage() {
-    eprintln!("usage: rme-class [--dump]");
-    eprintln!("  default   list Fireface UCX II MIDI ports");
+    eprintln!("usage: rme-class [--mixer | --list | --dump]");
+    eprintln!("  default   open the mixer");
+    eprintln!("  --mixer   open the mixer");
+    eprintln!("  --list    list Fireface UCX II MIDI ports");
     eprintln!("  --dump    open the first UCX II, refresh, print typed snapshot");
 }
 
@@ -53,15 +55,26 @@ fn dump() {
     }
 }
 
+fn no_extra_args(args: &mut impl Iterator<Item = String>) {
+    if args.next().is_some() {
+        usage();
+        std::process::exit(2);
+    }
+}
+
 fn main() {
     let mut args = env::args().skip(1);
     match args.next().as_deref() {
-        None => list(),
+        None | Some("--mixer") => {
+            no_extra_args(&mut args);
+            rme_mixer_ui::mixer::run();
+        }
+        Some("--list") => {
+            no_extra_args(&mut args);
+            list();
+        }
         Some("--dump") | Some("-d") => {
-            if args.next().is_some() {
-                usage();
-                std::process::exit(2);
-            }
+            no_extra_args(&mut args);
             dump();
         }
         Some("-h") | Some("--help") => usage(),
