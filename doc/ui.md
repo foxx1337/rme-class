@@ -264,8 +264,9 @@ others on the same strip. Clicking the active button closes the enclosed
 panel. The panel sits immediately to the right of the strip. The EQ panel
 matches GTK oscmix: EQ enable, plot, and bands 1/2/3 with type, gain,
 frequency, and Q, plus Low Cut enable, slope, and frequency. The EQ
-toggle sits on the title line and uses `EQ` as its label. The panel does
-not repeat the category name. The plot is 72 px tall, and the band and
+toggle sits on the title line and uses `EQ` as its label. When that
+toggle is off, every other control in the panel is disabled. The panel
+does not repeat the category name. The plot is 72 px tall, and the band and
 Low Cut controls sit slightly below it. The plot clips the EQ curve to
 the plot rectangle. Each band type button sits above
 its gain slider. There is no Type label. Band gain reuses `VolumeFader`

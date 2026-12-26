@@ -54,6 +54,7 @@ pub struct VolumeFader {
     input_width: Pixels,
     box_below: bool,
     hide_box: bool,
+    disabled: bool,
     marks_db: Vec<f32>,
     dragging: bool,
     track_bounds: Option<Bounds<Pixels>>,
@@ -86,6 +87,7 @@ impl VolumeFader {
             input_width: px(INPUT_WIDTH),
             box_below: false,
             hide_box: false,
+            disabled: false,
             marks_db: FADER_MARKS_DB.to_vec(),
             dragging: false,
             track_bounds: None,
@@ -130,6 +132,23 @@ impl VolumeFader {
         self
     }
 
+    /// Ignore pointer, wheel, and keyboard input.
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+
+    /// Update whether the fader accepts input.
+    pub fn set_disabled(&mut self, disabled: bool, cx: &mut Context<Self>) {
+        if self.disabled != disabled {
+            self.disabled = disabled;
+            if disabled {
+                self.dragging = false;
+            }
+            cx.notify();
+        }
+    }
+
     pub fn input(&self) -> Entity<InputState> {
         self.input.clone()
     }
@@ -140,6 +159,9 @@ impl VolumeFader {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.disabled {
+            return;
+        }
         self.on_scroll(event, window, cx);
     }
 
@@ -195,6 +217,9 @@ impl VolumeFader {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.disabled {
+            return;
+        }
         self.focus_handle.focus(window, cx);
         if event.click_count >= 2 {
             self.dragging = false;
@@ -228,7 +253,7 @@ impl VolumeFader {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if event.drag(cx).id != self.id {
+        if self.disabled || event.drag(cx).id != self.id {
             return;
         }
         self.dragging = true;
@@ -242,7 +267,7 @@ impl VolumeFader {
     }
 
     fn on_key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        if event.keystroke.modifiers.modified() {
+        if self.disabled || event.keystroke.modifiers.modified() {
             return;
         }
         let next = match event.keystroke.key.as_str() {
@@ -259,6 +284,9 @@ impl VolumeFader {
     }
 
     fn on_scroll(&mut self, event: &ScrollEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if self.disabled {
+            return;
+        }
         let delta = event.delta.pixel_delta(px(20.));
         // Linux turns Shift+wheel into a horizontal scroll.
         let axis = if delta.y != px(0.) { delta.y } else { delta.x };
@@ -296,6 +324,9 @@ impl VolumeFader {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.disabled {
+            return;
+        }
         match event {
             InputEvent::Change => {
                 if let Some(db) = self.scale.parse_box(state.read(cx).value().as_ref()) {
@@ -432,26 +463,30 @@ impl Render for VolumeFader {
 
         let track = div().id(SharedString::from(format!("{}-track", self.id)));
         let track = track
-            .track_focus(&self.focus_handle)
+            .when(!self.disabled, |this| this.track_focus(&self.focus_handle))
             .relative()
             .w(px(TRACK_HIT_WIDTH))
             .h(track_h)
-            .cursor_pointer()
-            .on_key_down(cx.listener(Self::on_key_down))
-            .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
-            .on_mouse_move(cx.listener(Self::on_mouse_move))
-            .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up))
-            .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))
-            .on_drag(
-                FaderDrag {
-                    id: self.id.clone(),
-                },
-                |drag, _, _, cx| {
-                    cx.stop_propagation();
-                    cx.new(|_| drag.clone())
-                },
-            )
-            .on_drag_move(cx.listener(Self::on_drag_move))
+            .when(!self.disabled, |this| {
+                this.cursor_pointer()
+                    .on_key_down(cx.listener(Self::on_key_down))
+                    .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
+                    .on_mouse_move(cx.listener(Self::on_mouse_move))
+                    .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up))
+                    .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))
+            })
+            .when(!self.disabled, |this| {
+                this.on_drag(
+                    FaderDrag {
+                        id: self.id.clone(),
+                    },
+                    |drag, _, _, cx| {
+                        cx.stop_propagation();
+                        cx.new(|_| drag.clone())
+                    },
+                )
+                .on_drag_move(cx.listener(Self::on_drag_move))
+            })
             .on_prepaint(move |bounds, _, cx| {
                 entity.update(cx, |this, _| {
                     this.track_bounds = Some(bounds);
@@ -517,7 +552,7 @@ impl Render for VolumeFader {
             );
         let input = div()
             .w(self.input_width)
-            .child(Input::new(&self.input).small());
+            .child(Input::new(&self.input).small().disabled(self.disabled));
         let controls = if self.hide_box {
             div()
                 .id(SharedString::from(format!("{}-wheel", self.id)))
@@ -553,6 +588,7 @@ impl Render for VolumeFader {
             .flex_col()
             .items_center()
             .gap_1()
+            .when(self.disabled, |this| this.opacity(0.55))
             .when(!self.label.is_empty(), |this| {
                 this.child(
                     div()

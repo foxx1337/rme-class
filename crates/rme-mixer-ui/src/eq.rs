@@ -5,6 +5,7 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::select::{SearchableVec, Select, SelectEvent, SelectState};
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::ActiveTheme;
+use gpui_kit::component::Disableable as _;
 use gpui_kit::component::IndexPath;
 use gpui_kit::component::Sizable as _;
 use gpui_kit::*;
@@ -156,6 +157,7 @@ impl EqPanel {
                     .height(EQ_FADER_HEIGHT)
                     .input_width(EQ_GAIN_INPUT_WIDTH)
                     .marks(&[0.0])
+                    .disabled(true)
             }),
             cx.new(|cx| {
                 VolumeFader::new(format!("{id}-g2"), "2", 0.0, window, cx)
@@ -163,6 +165,7 @@ impl EqPanel {
                     .height(EQ_FADER_HEIGHT)
                     .input_width(EQ_GAIN_INPUT_WIDTH)
                     .marks(&[0.0])
+                    .disabled(true)
             }),
             cx.new(|cx| {
                 VolumeFader::new(format!("{id}-g3"), "3", 0.0, window, cx)
@@ -170,6 +173,7 @@ impl EqPanel {
                     .height(EQ_FADER_HEIGHT)
                     .input_width(EQ_GAIN_INPUT_WIDTH)
                     .marks(&[0.0])
+                    .disabled(true)
             }),
         ];
         let mut subscriptions: Vec<Subscription> = gains
@@ -177,6 +181,9 @@ impl EqPanel {
             .enumerate()
             .map(|(index, gain)| {
                 cx.subscribe(gain, move |this, _, event: &VolumeFaderEvent, cx| {
+                    if !this.eq {
+                        return;
+                    }
                     let (VolumeFaderEvent::Change(db) | VolumeFaderEvent::Release(db)) = event;
                     this.bands[index].gain_db = *db;
                     cx.notify();
@@ -230,10 +237,12 @@ impl EqPanel {
         });
         subscriptions.push(cx.subscribe(&slope, |this, _, event, cx| {
             let SelectEvent::Confirm(value) = event;
-            if let Some(name) = value {
-                if let Some(index) = LOWCUT_SLOPES.iter().position(|slope| slope == name) {
-                    this.lowcut_slope = index;
-                    cx.notify();
+            if this.eq {
+                if let Some(name) = value {
+                    if let Some(index) = LOWCUT_SLOPES.iter().position(|slope| slope == name) {
+                        this.lowcut_slope = index;
+                        cx.notify();
+                    }
                 }
             }
         }));
@@ -263,6 +272,9 @@ impl EqPanel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if !self.eq {
+            return;
+        }
         match event {
             InputEvent::Change | InputEvent::PressEnter { .. } | InputEvent::Blur => {
                 if let Ok(freq) = self.freqs[band].read(cx).value().parse::<f32>() {
@@ -285,6 +297,9 @@ impl EqPanel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if !self.eq {
+            return;
+        }
         match event {
             InputEvent::Change | InputEvent::PressEnter { .. } | InputEvent::Blur => {
                 if let Ok(q) = self.qs[band].read(cx).value().parse::<f32>() {
@@ -307,6 +322,9 @@ impl EqPanel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if !self.eq {
+            return;
+        }
         match event {
             InputEvent::Change | InputEvent::PressEnter { .. } | InputEvent::Blur => {
                 let text = self.lowcut_freq_input.read(cx).value();
@@ -356,6 +374,7 @@ impl Render for EqPanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
         let id = self.id.clone();
+        let eq_on = self.eq;
         let bands = self.plot_bands();
         let lowcut_order = if self.lowcut {
             self.lowcut_slope + 1
@@ -375,6 +394,9 @@ impl Render for EqPanel {
                     .checked(self.eq)
                     .on_change(cx.listener(|this, checked, _, cx| {
                         this.eq = *checked;
+                        for gain in &this.gains {
+                            gain.update(cx, |fader, cx| fader.set_disabled(!this.eq, cx));
+                        }
                         cx.notify();
                     })),
             ),
@@ -449,8 +471,9 @@ impl Render for EqPanel {
                         .small()
                         .w_full()
                         .label(label)
+                        .disabled(!eq_on)
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            if band != 1 {
+                            if this.eq && band != 1 {
                                 this.band_type[band] = (this.band_type[band] + 1) % 4;
                                 cx.notify();
                             }
@@ -487,11 +510,11 @@ impl Render for EqPanel {
         );
         for freq in &self.freqs {
             freqs = freqs.child(
-                div()
-                    .w(EQ_BAND_WIDTH)
-                    .flex()
-                    .justify_center()
-                    .child(div().w(EQ_FADER_WIDTH).child(Input::new(freq).small())),
+                div().w(EQ_BAND_WIDTH).flex().justify_center().child(
+                    div()
+                        .w(EQ_FADER_WIDTH)
+                        .child(Input::new(freq).small().disabled(!eq_on)),
+                ),
             );
         }
         body = body.child(freqs);
@@ -505,11 +528,11 @@ impl Render for EqPanel {
         );
         for q in &self.qs {
             qs = qs.child(
-                div()
-                    .w(EQ_BAND_WIDTH)
-                    .flex()
-                    .justify_center()
-                    .child(div().w(EQ_FADER_WIDTH).child(Input::new(q).small())),
+                div().w(EQ_BAND_WIDTH).flex().justify_center().child(
+                    div()
+                        .w(EQ_FADER_WIDTH)
+                        .child(Input::new(q).small().disabled(!eq_on)),
+                ),
             );
         }
         body = body.child(qs);
@@ -521,9 +544,12 @@ impl Render for EqPanel {
                         .small()
                         .label("Low Cut")
                         .checked(self.lowcut)
+                        .disabled(!eq_on)
                         .on_change(cx.listener(|this, checked, _, cx| {
-                            this.lowcut = *checked;
-                            cx.notify();
+                            if this.eq {
+                                this.lowcut = *checked;
+                                cx.notify();
+                            }
                         })),
                 )
                 .child(
@@ -537,7 +563,11 @@ impl Render for EqPanel {
                                 .text_color(theme.muted_foreground)
                                 .child("Slope"),
                         )
-                        .child(div().w(px(96.)).child(Select::new(&self.slope).small()))
+                        .child(
+                            div()
+                                .w(px(96.))
+                                .child(Select::new(&self.slope).small().disabled(!eq_on)),
+                        )
                         .child(
                             div()
                                 .text_xs()
@@ -545,9 +575,9 @@ impl Render for EqPanel {
                                 .child("Frequency"),
                         )
                         .child(
-                            div()
-                                .w(px(72.))
-                                .child(Input::new(&self.lowcut_freq_input).small()),
+                            div().w(px(72.)).child(
+                                Input::new(&self.lowcut_freq_input).small().disabled(!eq_on),
+                            ),
                         ),
                 );
         }
