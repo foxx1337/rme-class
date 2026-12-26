@@ -36,8 +36,8 @@ track, and positions past either end clamp to that end.
 a numeric box. Default travel is 160 px. The numeric box is 44 px wide.
 On the strip, the box sits just below the slider and is 60 px wide.
 Settings Gain and FX Send / Return boxes sit under their sliders and are
-60 px wide so values such as `-50.2` fit. Volume cal keeps the box to the
-right of the track.
+60 px wide so values such as `-50.2` fit. Volume cal also sits under its
+slider.
 
 ## Numeric box
 
@@ -320,16 +320,18 @@ have the same distance to the right margin as `M` has to the left margin.
 The strip ends at the volume-box row. The main fader and meter travel is
 160 px. The strip volume box sits below the slider and is 60 px wide. The
 Settings pop-out uses the same height, with 110 px faders so Gain, FX
-Send / Return, and Volume cal fit. Gain and FX Send / Return boxes sit
-under their sliders and are 60 px wide. Stereo, balance, and output pan
-stay on the strip and are not repeated in Settings.
+Send / Return, and Volume cal fit. Gain, FX Send / Return, and Volume cal
+boxes sit under their sliders. Gain and FX boxes are 60 px wide. Stereo,
+balance, and output pan stay on the strip and are not repeated in Settings.
 dB fields reuse `VolumeFader`:
 
 - Input gain: Mic/Line 0…75 dB, Inst/Line and Analog 0…24 dB
 - FX Send on inputs and playback, FX Return on outputs: mixer scale
 - Volume cal on Analog and Phones outputs: −6.00…+6.00 dB, step 0.01.
-  The box is 52 px wide so values such as `-6.00` fit. The fader marks
-  only 0 dB.
+  The box sits under the slider and is 52 px wide so values such as
+  `-6.00` fit. The fader marks only 0 dB.
+- Crossfeed on Analog and Phones outputs: 0…10, step 1. The control is a
+  label, horizontal slider, and 52 px input box.
 - EQ band gain: −20…+20 dB
 
 M/S Proc. and Phase R appear only while the strip is stereo. A mono strip

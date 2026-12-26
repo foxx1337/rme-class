@@ -2,6 +2,8 @@
 
 use gpui_kit::base::Selectable;
 use gpui_kit::component::button::Button;
+use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::slider::{Slider, SliderEvent, SliderState, SliderValue};
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::component::Sizable as _;
@@ -18,6 +20,10 @@ const SETTINGS_FADER_HEIGHT: Pixels = px(110.);
 const SETTINGS_BOX_WIDTH: Pixels = px(60.);
 /// Volume cal uses 0.01 dB, so the box must fit values such as `-6.00`.
 const VOLUME_CAL_BOX_WIDTH: Pixels = px(52.);
+const CROSSFEED_MIN: i16 = 0;
+const CROSSFEED_MAX: i16 = 10;
+const CROSSFEED_BOX_WIDTH: Pixels = px(52.);
+const CROSSFEED_SLIDER_MIN_WIDTH: Pixels = px(80.);
 
 fn gain_scale(max_db: f32) -> VolumeScale {
     VolumeScale {
@@ -56,6 +62,8 @@ pub struct SettingsPanel {
     gain: Option<Entity<VolumeFader>>,
     fx: Entity<VolumeFader>,
     volume_cal: Option<Entity<VolumeFader>>,
+    crossfeed_slider: Option<Entity<SliderState>>,
+    crossfeed_input: Option<Entity<InputState>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -95,11 +103,24 @@ impl SettingsPanel {
                 VolumeFader::new(format!("{id}-cal"), "Vol cal", 0.0, window, cx)
                     .scale(volume_cal_scale())
                     .height(SETTINGS_FADER_HEIGHT)
+                    .box_below()
                     .input_width(VOLUME_CAL_BOX_WIDTH)
                     .marks(&[0.0])
                     .sync_box(window, cx)
             })
         });
+        let crossfeed_slider = category.has_output_trim().then(|| {
+            cx.new(|_| {
+                SliderState::new()
+                    .min(CROSSFEED_MIN as f32)
+                    .max(CROSSFEED_MAX as f32)
+                    .step(1.0)
+                    .default_value(0.0)
+            })
+        });
+        let crossfeed_input = category
+            .has_output_trim()
+            .then(|| cx.new(|cx| InputState::new(window, cx).default_value("0")));
         let mut subscriptions = Vec::new();
         if let Some(gain) = &gain {
             subscriptions.push(cx.subscribe(gain, |this, _, event: &VolumeFaderEvent, cx| {
@@ -120,6 +141,25 @@ impl SettingsPanel {
                 cx.notify();
             }));
         }
+        if let Some(slider) = &crossfeed_slider {
+            subscriptions.push(cx.subscribe_in(
+                slider,
+                window,
+                |this, _, event: &SliderEvent, window, cx| {
+                    let (SliderEvent::Change(value) | SliderEvent::Release(value)) = event;
+                    this.set_crossfeed(slider_i16(*value), window, cx);
+                },
+            ));
+        }
+        if let Some(input) = &crossfeed_input {
+            subscriptions.push(cx.subscribe_in(
+                input,
+                window,
+                |this, _, event: &InputEvent, window, cx| {
+                    this.on_crossfeed_input(event, window, cx);
+                },
+            ));
+        }
 
         Self {
             id,
@@ -139,6 +179,8 @@ impl SettingsPanel {
             gain,
             fx,
             volume_cal,
+            crossfeed_slider,
+            crossfeed_input,
             _subscriptions: subscriptions,
         }
     }
@@ -146,6 +188,101 @@ impl SettingsPanel {
     fn stereo(&self, cx: &App) -> bool {
         self.pair.read(cx).volume().stereo
     }
+
+    fn set_crossfeed(&mut self, value: i16, window: &mut Window, cx: &mut Context<Self>) {
+        let value = clamp_crossfeed(value);
+        self.crossfeed = value;
+        if let Some(slider) = &self.crossfeed_slider {
+            slider.update(cx, |slider, cx| {
+                slider.set_value(value as f32, window, cx);
+            });
+        }
+        if let Some(input) = &self.crossfeed_input {
+            if !input.read(cx).focus_handle(cx).is_focused(window) {
+                self.write_crossfeed_input(window, cx);
+            }
+        }
+        cx.notify();
+    }
+
+    fn write_crossfeed_input(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(input) = &self.crossfeed_input else {
+            return;
+        };
+        let text = self.crossfeed.to_string();
+        if input.read(cx).value().as_ref() != text {
+            input.update(cx, |input, cx| input.set_value(text, window, cx));
+        }
+    }
+
+    fn on_crossfeed_input(
+        &mut self,
+        event: &InputEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match event {
+            InputEvent::Change | InputEvent::PressEnter { .. } | InputEvent::Blur => {
+                let Some(input) = &self.crossfeed_input else {
+                    return;
+                };
+                let text = input.read(cx).value();
+                if let Some(value) = parse_crossfeed(text.as_ref()) {
+                    self.set_crossfeed(value, window, cx);
+                }
+                if !matches!(event, InputEvent::Change) {
+                    self.write_crossfeed_input(window, cx);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn on_crossfeed_wheel(
+        &mut self,
+        event: &ScrollEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let delta = event.delta.pixel_delta(px(20.));
+        let axis = if delta.y != px(0.) { delta.y } else { delta.x };
+        if axis == px(0.) {
+            return;
+        }
+        let step = if event.modifiers.shift { 10 } else { 1 };
+        let signed = if axis > px(0.) { step } else { -step };
+        self.set_crossfeed(self.crossfeed.saturating_add(signed), window, cx);
+        cx.stop_propagation();
+    }
+}
+
+fn clamp_crossfeed(value: i16) -> i16 {
+    value.clamp(CROSSFEED_MIN, CROSSFEED_MAX)
+}
+
+fn parse_crossfeed(text: &str) -> Option<i16> {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    trimmed
+        .parse::<i16>()
+        .ok()
+        .or_else(|| {
+            trimmed
+                .parse::<f32>()
+                .ok()
+                .map(|value| value.round() as i16)
+        })
+        .map(clamp_crossfeed)
+}
+
+fn slider_i16(value: SliderValue) -> i16 {
+    let raw = match value {
+        SliderValue::Single(value) => value,
+        SliderValue::Range(start, _) => start,
+    };
+    clamp_crossfeed(raw.round() as i16)
 }
 
 impl Render for SettingsPanel {
@@ -266,40 +403,51 @@ impl Render for SettingsPanel {
         }
         body = body.child(phase);
 
-        if category.has_output_trim() {
+        if let (Some(slider), Some(input)) = (&self.crossfeed_slider, &self.crossfeed_input) {
             body = body.child(
                 div()
+                    .id(SharedString::from(format!("{id}-xf-row")))
                     .flex()
                     .items_center()
-                    .gap_1()
+                    .gap_2()
+                    .on_scroll(cx.listener(Self::on_crossfeed_wheel))
                     .child(
                         div()
                             .text_xs()
+                            .whitespace_nowrap()
                             .text_color(theme.muted_foreground)
                             .child("Crossfeed"),
                     )
                     .child(
-                        Button::new(SharedString::from(format!("{id}-xf-down")))
-                            .small()
-                            .label("−")
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.crossfeed = (this.crossfeed - 1).max(0);
-                                cx.notify();
-                            })),
+                        div()
+                            .flex_1()
+                            .min_w(CROSSFEED_SLIDER_MIN_WIDTH)
+                            .child(Slider::new(slider).w_full()),
                     )
-                    .child(div().text_xs().child(format!("{}", self.crossfeed)))
                     .child(
-                        Button::new(SharedString::from(format!("{id}-xf-up")))
-                            .small()
-                            .label("+")
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.crossfeed = (this.crossfeed + 1).min(10);
-                                cx.notify();
-                            })),
+                        div()
+                            .w(CROSSFEED_BOX_WIDTH)
+                            .child(Input::new(input).small()),
                     ),
             );
         }
 
         body
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{clamp_crossfeed, parse_crossfeed};
+
+    #[test]
+    fn crossfeed_clamps_to_existing_range() {
+        assert_eq!(clamp_crossfeed(-3), 0);
+        assert_eq!(clamp_crossfeed(0), 0);
+        assert_eq!(clamp_crossfeed(10), 10);
+        assert_eq!(clamp_crossfeed(14), 10);
+        assert_eq!(parse_crossfeed("7"), Some(7));
+        assert_eq!(parse_crossfeed(" 11 "), Some(10));
+        assert_eq!(parse_crossfeed(""), None);
     }
 }
