@@ -14,6 +14,8 @@ use crate::strip::StripCategory;
 
 /// Settings fader travel, fitted to the shorter strip.
 const SETTINGS_FADER_HEIGHT: Pixels = px(110.);
+/// Gain and FX boxes sit under the slider and fit values such as `-50.2`.
+const SETTINGS_BOX_WIDTH: Pixels = px(60.);
 
 fn gain_scale(max_db: f32) -> VolumeScale {
     VolumeScale {
@@ -69,6 +71,8 @@ impl SettingsPanel {
                 VolumeFader::new(format!("{id}-gain"), "Gain", 0.0, window, cx)
                     .scale(gain_scale(max_db))
                     .height(SETTINGS_FADER_HEIGHT)
+                    .box_below()
+                    .input_width(SETTINGS_BOX_WIDTH)
             })
         });
         let fx_label = if category.is_output() {
@@ -80,6 +84,8 @@ impl SettingsPanel {
             VolumeFader::new(format!("{id}-fx"), fx_label, 0.0, window, cx)
                 .scale(VolumeScale::mixer())
                 .height(SETTINGS_FADER_HEIGHT)
+                .box_below()
+                .input_width(SETTINGS_BOX_WIDTH)
         });
         let volume_cal = category.has_output_trim().then(|| {
             cx.new(|cx| {

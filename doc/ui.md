@@ -34,7 +34,9 @@ track, and positions past either end clamp to that end.
 `VolumeFader` in `fader.rs` is the single vertical control: track, thumb, and
 a numeric box. Default travel is 160 px. The numeric box is 44 px wide.
 On the strip, the box sits just below the slider and is 60 px wide.
-Settings faders keep the box to the right of the track.
+Settings Gain and FX Send / Return boxes sit under their sliders and are
+60 px wide so values such as `-50.2` fit. Volume cal keeps the box to the
+right of the track.
 
 ## Numeric box
 
@@ -283,8 +285,9 @@ have the same distance to the right margin as `M` has to the left margin.
 The strip ends at the volume-box row. The main fader and meter travel is
 160 px. The strip volume box sits below the slider and is 60 px wide. The
 Settings pop-out uses the same height, with 110 px faders so Gain, FX
-Send / Return, and Volume cal fit. Stereo and balance stay on the strip
-and are not repeated in Settings.
+Send / Return, and Volume cal fit. Gain and FX Send / Return boxes sit
+under their sliders and are 60 px wide. Stereo and balance stay on the
+strip and are not repeated in Settings.
 dB fields reuse `VolumeFader`:
 
 - Input gain: Mic/Line 0…75 dB, Inst/Line and Analog 0…24 dB
