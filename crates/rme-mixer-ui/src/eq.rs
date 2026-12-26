@@ -287,6 +287,9 @@ impl EqPanel {
     }
 
     pub fn set_ui_scale(&mut self, scale: f32, cx: &mut Context<Self>) {
+        if (self.ui_scale - scale).abs() <= f32::EPSILON {
+            return;
+        }
         self.ui_scale = scale;
         for gain in &self.gains {
             gain.update(cx, |fader, cx| fader.set_ui_scale(scale, cx));
