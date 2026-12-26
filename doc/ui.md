@@ -38,8 +38,12 @@ switches the theme. UI-only choices persist in `$XDG_CONFIG_HOME/rme-mixer/ui.to
 The mixer computes one scale from the window size:
 `min(width / 1600, height / 980)`. Scale 1 keeps today's layout. Pixel
 sizes are multiplied by that scale. Text follows the same scale through
-the window rem size. Rows still scroll if the scaled strips do not fit.
+the window rem size. Rows still scroll horizontally if the scaled strips
+do not fit. The mixer window scrolls vertically if the three rows do not
+fit, so a vertical-only resize does not clip the Output row.
 `ui-test` uses the same control scale against its 1480×760 design window.
+Window position and size persist in `ui.toml` as `window_x`, `window_y`,
+`window_width`, and `window_height`, and restore on launch.
 
 ## Fader range
 

@@ -244,6 +244,26 @@ impl MixerApp {
         }
     }
 
+    fn remember_window_bounds(&mut self, window: &Window) {
+        let bounds = window.window_bounds().get_bounds();
+        let x = f32::from(bounds.origin.x);
+        let y = f32::from(bounds.origin.y);
+        let width = f32::from(bounds.size.width);
+        let height = f32::from(bounds.size.height);
+        if self.config.window_x == Some(x)
+            && self.config.window_y == Some(y)
+            && self.config.window_width == Some(width)
+            && self.config.window_height == Some(height)
+        {
+            return;
+        }
+        self.config.window_x = Some(x);
+        self.config.window_y = Some(y);
+        self.config.window_width = Some(width);
+        self.config.window_height = Some(height);
+        self.persist_dirty = true;
+    }
+
     fn row_strips(&self, row: RowKind) -> impl Iterator<Item = Entity<ChannelStrip>> + '_ {
         self.strips
             .iter()
@@ -268,12 +288,15 @@ impl Render for MixerApp {
                 .update(cx, |strip, cx| strip.set_ui_scale(scale, cx));
         }
         let theme = cx.theme();
+        self.remember_window_bounds(window);
         div()
+            .id("mixer")
             .flex()
             .flex_col()
             .size_full()
             .gap_3()
             .p_3()
+            .overflow_y_scroll()
             .bg(theme.background)
             .text_color(theme.foreground)
             .child(
@@ -357,11 +380,27 @@ impl MixerApp {
     }
 }
 
+fn restored_bounds(cx: &App) -> Bounds<Pixels> {
+    let config = load_config();
+    match (
+        config.window_x,
+        config.window_y,
+        config.window_width,
+        config.window_height,
+    ) {
+        (Some(x), Some(y), Some(width), Some(height)) if width > 0.0 && height > 0.0 => Bounds {
+            origin: point(px(x), px(y)),
+            size: size(px(width), px(height)),
+        },
+        _ => Bounds::centered(None, size(px(1600.), px(980.)), cx),
+    }
+}
+
 /// Open the wired Fireface UCX II mixer window.
 pub fn run() {
     application().with_assets(assets::Assets).run(|cx| {
         init(cx);
-        let bounds = Bounds::centered(None, size(px(1600.), px(980.)), cx);
+        let bounds = restored_bounds(cx);
         open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),

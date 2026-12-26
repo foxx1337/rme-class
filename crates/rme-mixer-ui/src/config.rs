@@ -24,6 +24,15 @@ pub struct MixerConfig {
     /// Dark theme. Missing in older `ui.toml` files, which stay light.
     #[serde(default)]
     pub dark: bool,
+    /// Window origin and size in logical pixels. Missing keys keep the default window.
+    #[serde(default)]
+    pub window_x: Option<f32>,
+    #[serde(default)]
+    pub window_y: Option<f32>,
+    #[serde(default)]
+    pub window_width: Option<f32>,
+    #[serde(default)]
+    pub window_height: Option<f32>,
 }
 
 impl Default for MixerConfig {
@@ -40,6 +49,10 @@ impl Default for MixerConfig {
             playback_mute: [false; 20],
             output_width: [100; 20],
             dark: false,
+            window_x: None,
+            window_y: None,
+            window_width: None,
+            window_height: None,
         }
     }
 }
@@ -96,6 +109,10 @@ mod tests {
         config.playback_stereo[1] = false;
         config.output_width[6] = 40;
         config.dark = true;
+        config.window_x = Some(40.0);
+        config.window_y = Some(60.0);
+        config.window_width = Some(1600.0);
+        config.window_height = Some(980.0);
         save_to(&path, &config).unwrap();
         let loaded = load_from(&path).unwrap();
         assert_eq!(loaded, config);
