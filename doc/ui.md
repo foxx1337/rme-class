@@ -32,7 +32,7 @@ steps. Meter demand and `ui.toml` are
 not updated on every pointer move. Typed values and the value at drag end
 still reach the card. Channel meters run while the mixer window is open.
 Dynamics and Auto Level meters are requested only while a D pop-out is
-open. The Submix dropdown is 140 px wide. A Dark toggle on the title row
+open. The Submix dropdown is 140 px wide. A Dark checkbox on the title row
 switches the theme. UI-only choices persist in `$XDG_CONFIG_HOME/rme-mixer/ui.toml`, or
 `~/.config/rme-mixer/ui.toml`. The `dark` key restores the theme on launch.
 
@@ -252,7 +252,7 @@ the left peak at `-inf`.
 
 ## Themes
 
-`ui-test` has a Light / Dark radio. The wired mixer has a Dark toggle.
+`ui-test` has a Light / Dark radio. The wired mixer has a Dark checkbox.
 Both call `Theme::change` and paint from
 `cx.theme()` tokens: `background`, `foreground`, `muted`, `muted_foreground`,
 `border`, `primary`, `blue`, `ring`, `success`, `warning`, and `danger`.
@@ -272,7 +272,7 @@ A joined stereo pair is one strip:
 
 - Category label and pair name
 - Mute (`M`) and solo (`S`), with tooltips `Mute` and `Solo`
-- Stereo toggle, balance or output pan, meters, and the linked fader.
+- Stereo checkbox, balance or output pan, meters, and the linked fader.
   Stereo and mono keep the same meter, fader, and button spacing.
 - Output strips show `Pan` in that slider slot. Input and playback strips
   show `Balance` while stereo, and keep an empty slot of the same height
@@ -292,7 +292,7 @@ per-strip output label. Input and playback faders address that one
 selected output. Output faders set output volume.
 
 Turning Stereo off splits the pair into two independent mono strips. Each
-mono strip keeps its own Stereo toggle, mute, solo, fader, and Settings /
+mono strip keeps its own Stereo checkbox, mute, solo, fader, and Settings /
 EQ / D panels. Turning Stereo on from either mono strip joins the pair
 again. Only the joined stereo strip shares those panels.
 
@@ -303,8 +303,8 @@ others on the same strip. Clicking the active button closes the enclosed
 panel. The panel sits immediately to the right of the strip. The EQ panel
 matches GTK oscmix: EQ enable, plot, and bands 1/2/3 with type, gain,
 frequency, and Q, plus Low Cut enable, slope, and frequency. The EQ
-toggle sits on the title line and uses `EQ` as its label. When that
-toggle is off, every other control in the panel is disabled. The panel
+checkbox sits on the title line and uses `EQ` as its label. When that
+checkbox is off, every other control in the panel is disabled. The panel
 does not repeat the category name. The plot is 72 px tall, and the band and
 Low Cut controls sit slightly below it. The plot clips the EQ curve to
 the plot rectangle. Each band type button sits above
@@ -316,9 +316,9 @@ High Pass. Frequency is 20…20000 Hz and Q is 0.4…9.9, both edited in
 plain input boxes. Playback has no EQ or D buttons.
 
 The D panel has two independent sections. Dynamics and Auto Level each
-use the same small toggle as 48V and EQ. Dynamics off disables Gain,
+use the same small checkbox as 48V and EQ. Dynamics off disables Gain,
 Attack, Release, Comp. T., Comp. Ratio, Exp. Thres., and Exp. Ratio.
-Auto Level off disables Max Gain, Headroom, and Rise Time. Each toggle
+Auto Level off disables Max Gain, Headroom, and Rise Time. Each checkbox
 stays usable. Every Dynamics and Auto Level value is a label, horizontal
 slider, and 52 px box. The box sits a little to the right of the slider.
 Labels stay on one line. Comp. T. has the tooltip `Comp. Thres. dB`.
@@ -367,8 +367,8 @@ dB fields reuse `VolumeFader`:
 - EQ band gain: −20…+20 dB
 
 M/S Proc. and Phase R appear only while the strip is stereo. A mono strip
-labels the phase toggle `Phase`. A joined stereo strip keeps `Phase L`
-and `Phase R`. Those toggles use the same small switch as 48V. 48V has
+labels the phase checkbox `Phase`. A joined stereo strip keeps `Phase L`
+and `Phase R`. Those checkboxes use the same small checkbox as 48V. 48V has
 the tooltip `Phantom power`. Autoset has the tooltip `Automatically set
 the input gain`. Reflevel is a dropdown. Input Inst/Line and Input Analog
 offer +13 and +19. Output Analog offers +4, +13, and +19. Output Phones
@@ -397,6 +397,6 @@ Output strips have no submix combo.
 Low Cut lives in the EQ panel on Input and Output. It has enable, then
 one line with the label `Slope` next to a dropdown with 6/12/18/24 dB/o
 and the label `Frequency` next to an input box for 20…500 Hz. Slope and
-Frequency stay disabled while Low Cut is off. If the EQ toggle is off,
+Frequency stay disabled while Low Cut is off. If the EQ checkbox is off,
 Low Cut, Slope, and Frequency stay disabled.
 Playback has no EQ or Low Cut.

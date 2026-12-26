@@ -1,8 +1,8 @@
 //! Dynamics and Auto Level pop-out for one UCX II strip. Fake local state only.
 
+use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::slider::{Slider, SliderEvent, SliderState, SliderValue};
-use gpui_kit::component::switch::Switch;
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::component::Sizable as _;
 use gpui_kit::*;
@@ -572,7 +572,7 @@ impl Render for DynamicsPanel {
         let autolevel_on = self.autolevel;
 
         let mut body = div().flex().flex_col().gap_1().child(
-            Switch::new(SharedString::from(format!("{id}-dynamics")))
+            Checkbox::new(SharedString::from(format!("{id}-dynamics")))
                 .small()
                 .label("Dynamics")
                 .checked(self.dynamics)
@@ -594,7 +594,7 @@ impl Render for DynamicsPanel {
         }
 
         body = body.child(
-            Switch::new(SharedString::from(format!("{id}-autolevel")))
+            Checkbox::new(SharedString::from(format!("{id}-autolevel")))
                 .small()
                 .label("Auto Level")
                 .checked(self.autolevel)

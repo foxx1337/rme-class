@@ -1,9 +1,9 @@
 //! Settings pop-out for one UCX II strip category. Fake local state only.
 
+use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::select::{SearchableVec, Select, SelectEvent, SelectState};
 use gpui_kit::component::slider::{Slider, SliderEvent, SliderState, SliderValue};
-use gpui_kit::component::switch::Switch;
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::component::IndexPath;
 use gpui_kit::component::Sizable as _;
@@ -606,7 +606,7 @@ impl Render for SettingsPanel {
 
         if category.has_48v() {
             body = body.child(
-                Switch::new(SharedString::from(format!("{id}-48v")))
+                Checkbox::new(SharedString::from(format!("{id}-48v")))
                     .small()
                     .label("48V")
                     .tooltip("Phantom power")
@@ -619,7 +619,7 @@ impl Render for SettingsPanel {
         }
         if category.has_hiz() {
             body = body.child(
-                Switch::new(SharedString::from(format!("{id}-hiz")))
+                Checkbox::new(SharedString::from(format!("{id}-hiz")))
                     .small()
                     .label("Instr. / hi-Z")
                     .checked(self.hi_z)
@@ -650,7 +650,7 @@ impl Render for SettingsPanel {
         }
         if category.has_autoset() {
             body = body.child(
-                Switch::new(SharedString::from(format!("{id}-autoset")))
+                Checkbox::new(SharedString::from(format!("{id}-autoset")))
                     .small()
                     .label("Autoset")
                     .tooltip("Automatically set the input gain")
@@ -674,7 +674,7 @@ impl Render for SettingsPanel {
 
         if stereo && category.has_ms() {
             body = body.child(
-                Switch::new(SharedString::from(format!("{id}-ms")))
+                Checkbox::new(SharedString::from(format!("{id}-ms")))
                     .small()
                     .label("M/S Proc.")
                     .checked(self.ms_proc)
@@ -686,7 +686,7 @@ impl Render for SettingsPanel {
         }
 
         let mut phase = div().flex().gap_1().items_center().child(
-            Switch::new(SharedString::from(format!("{id}-phase-l")))
+            Checkbox::new(SharedString::from(format!("{id}-phase-l")))
                 .small()
                 .label(if stereo { "Phase L" } else { "Phase" })
                 .checked(self.phase_l)
@@ -697,7 +697,7 @@ impl Render for SettingsPanel {
         );
         if stereo {
             phase = phase.child(
-                Switch::new(SharedString::from(format!("{id}-phase-r")))
+                Checkbox::new(SharedString::from(format!("{id}-phase-r")))
                     .small()
                     .label("Phase R")
                     .checked(self.phase_r)

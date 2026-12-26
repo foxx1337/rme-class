@@ -1,9 +1,9 @@
 //! EQ pop-out for one UCX II strip. Fake local state only.
 
 use gpui_kit::component::button::Button;
+use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::select::{SearchableVec, Select, SelectEvent, SelectState};
-use gpui_kit::component::switch::Switch;
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::component::Disableable as _;
 use gpui_kit::component::IndexPath;
@@ -453,7 +453,7 @@ impl Render for EqPanel {
 
         let mut body = div().flex().flex_col().gap_1().child(
             div().flex().items_center().justify_between().child(
-                Switch::new(SharedString::from(format!("{id}-eq")))
+                Checkbox::new(SharedString::from(format!("{id}-eq")))
                     .small()
                     .label("EQ")
                     .checked(self.eq)
@@ -605,7 +605,7 @@ impl Render for EqPanel {
         if self.category.has_lowcut() {
             body = body
                 .child(
-                    Switch::new(SharedString::from(format!("{id}-lowcut")))
+                    Checkbox::new(SharedString::from(format!("{id}-lowcut")))
                         .small()
                         .label("Low Cut")
                         .checked(self.lowcut)

@@ -2,8 +2,8 @@
 
 use gpui_kit::base::Selectable;
 use gpui_kit::component::button::Button;
+use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::Input;
-use gpui_kit::component::switch::Switch;
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::component::Sizable as _;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -758,7 +758,7 @@ impl ChannelStrip {
             .w_full()
             .gap_1()
             .child(
-                Switch::new(SharedString::from(format!("{card_id}-stereo")))
+                Checkbox::new(SharedString::from(format!("{card_id}-stereo")))
                     .small()
                     .label("Stereo")
                     .checked(stereo_checked)

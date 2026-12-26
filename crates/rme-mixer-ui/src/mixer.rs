@@ -2,9 +2,9 @@
 
 use std::time::Duration;
 
+use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::label::Label;
 use gpui_kit::component::select::{SearchableVec, Select, SelectEvent, SelectState};
-use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{ActiveTheme, IndexPath, Sizable as _, Theme, ThemeMode};
 use gpui_kit::*;
 use rme_ucxii::{MeterDemand, UcxiiState};
@@ -282,7 +282,7 @@ impl Render for MixerApp {
                             ),
                     )
                     .child(
-                        Switch::new("theme-dark")
+                        Checkbox::new("theme-dark")
                             .small()
                             .label("Dark")
                             .checked(self.config.dark)

@@ -1,6 +1,6 @@
 //! Stereo-linked volume pair that splits into two separate mono strips.
 
-use gpui_kit::component::switch::Switch;
+use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::component::Sizable as _;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -304,9 +304,9 @@ impl VolumePair {
             .child(title)
     }
 
-    fn stereo_switch(&self, stereo: bool, cx: &mut Context<Self>) -> impl IntoElement {
-        let switch_id = SharedString::from(format!("{}-stereo", self.id));
-        Switch::new(switch_id)
+    fn stereo_checkbox(&self, stereo: bool, cx: &mut Context<Self>) -> impl IntoElement {
+        let checkbox_id = SharedString::from(format!("{}-stereo", self.id));
+        Checkbox::new(checkbox_id)
             .small()
             .label("Stereo")
             .checked(stereo)
@@ -331,7 +331,7 @@ impl Render for VolumePair {
                 .when(self.chrome, |this| {
                     this.child(Self::strip_title(&theme, title))
                 })
-                .child(self.stereo_switch(stereo, cx))
+                .child(self.stereo_checkbox(stereo, cx))
                 .child(self.balance.clone())
                 .child(
                     div()
@@ -390,7 +390,7 @@ impl Render for VolumePair {
                 .flex()
                 .flex_col()
                 .gap_1()
-                .child(self.stereo_switch(stereo, cx))
+                .child(self.stereo_checkbox(stereo, cx))
                 .child(
                     div()
                         .flex()
