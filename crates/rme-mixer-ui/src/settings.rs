@@ -25,6 +25,12 @@ const CROSSFEED_MIN: i16 = 0;
 const CROSSFEED_MAX: i16 = 10;
 const CROSSFEED_BOX_WIDTH: Pixels = px(33.);
 const CROSSFEED_SLIDER_MIN_WIDTH: Pixels = px(76.);
+/// Mix/stereo width from oscmix and `rme-ucxii`: −100 reversed … 100 full stereo.
+const WIDTH_MIN: i16 = -100;
+const WIDTH_MAX: i16 = 100;
+const WIDTH_DEFAULT: i16 = 100;
+const WIDTH_BOX_WIDTH: Pixels = px(52.);
+const WIDTH_SLIDER_MIN_WIDTH: Pixels = px(76.);
 
 fn gain_scale(max_db: f32) -> VolumeScale {
     VolumeScale {
@@ -57,6 +63,7 @@ pub struct SettingsPanel {
     phase_r: bool,
     reflevel: usize,
     crossfeed: i16,
+    width: i16,
     gain_db: f32,
     fx_db: f32,
     volume_cal_db: f32,
@@ -65,6 +72,8 @@ pub struct SettingsPanel {
     volume_cal: Option<Entity<VolumeFader>>,
     crossfeed_slider: Option<Entity<SliderState>>,
     crossfeed_input: Option<Entity<InputState>>,
+    width_slider: Option<Entity<SliderState>>,
+    width_input: Option<Entity<InputState>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -122,6 +131,18 @@ impl SettingsPanel {
         let crossfeed_input = category
             .has_output_trim()
             .then(|| cx.new(|cx| InputState::new(window, cx).default_value("0")));
+        let width_slider = category.is_output().then(|| {
+            cx.new(|_| {
+                SliderState::new()
+                    .min(WIDTH_MIN as f32)
+                    .max(WIDTH_MAX as f32)
+                    .step(1.0)
+                    .default_value(WIDTH_DEFAULT as f32)
+            })
+        });
+        let width_input = category.is_output().then(|| {
+            cx.new(|cx| InputState::new(window, cx).default_value(WIDTH_DEFAULT.to_string()))
+        });
         let mut subscriptions = Vec::new();
         if let Some(gain) = &gain {
             subscriptions.push(cx.subscribe(gain, |this, _, event: &VolumeFaderEvent, cx| {
@@ -161,7 +182,26 @@ impl SettingsPanel {
                 },
             ));
         }
-        if category.has_output_trim() {
+        if let Some(slider) = &width_slider {
+            subscriptions.push(cx.subscribe_in(
+                slider,
+                window,
+                |this, _, event: &SliderEvent, window, cx| {
+                    let (SliderEvent::Change(value) | SliderEvent::Release(value)) = event;
+                    this.set_width(slider_width(*value), window, cx);
+                },
+            ));
+        }
+        if let Some(input) = &width_input {
+            subscriptions.push(cx.subscribe_in(
+                input,
+                window,
+                |this, _, event: &InputEvent, window, cx| {
+                    this.on_width_input(event, window, cx);
+                },
+            ));
+        }
+        if category.is_output() {
             subscriptions.push(cx.observe(&pair, |_, _, cx| cx.notify()));
         }
 
@@ -177,6 +217,7 @@ impl SettingsPanel {
             phase_r: false,
             reflevel: 0,
             crossfeed: 0,
+            width: WIDTH_DEFAULT,
             gain_db: 0.0,
             fx_db: 0.0,
             volume_cal_db: 0.0,
@@ -185,6 +226,8 @@ impl SettingsPanel {
             volume_cal,
             crossfeed_slider,
             crossfeed_input,
+            width_slider,
+            width_input,
             _subscriptions: subscriptions,
         }
     }
@@ -271,6 +314,75 @@ impl SettingsPanel {
         self.set_crossfeed(self.crossfeed.saturating_add(signed), window, cx);
         cx.stop_propagation();
     }
+
+    fn width_enabled(&self, cx: &App) -> bool {
+        self.stereo(cx)
+    }
+
+    fn set_width(&mut self, value: i16, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.width_enabled(cx) {
+            return;
+        }
+        let value = clamp_width(value);
+        self.width = value;
+        if let Some(slider) = &self.width_slider {
+            slider.update(cx, |slider, cx| {
+                slider.set_value(value as f32, window, cx);
+            });
+        }
+        if let Some(input) = &self.width_input {
+            if !input.read(cx).focus_handle(cx).is_focused(window) {
+                self.write_width_input(window, cx);
+            }
+        }
+        cx.notify();
+    }
+
+    fn write_width_input(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(input) = &self.width_input else {
+            return;
+        };
+        let text = self.width.to_string();
+        if input.read(cx).value().as_ref() != text {
+            input.update(cx, |input, cx| input.set_value(text, window, cx));
+        }
+    }
+
+    fn on_width_input(&mut self, event: &InputEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.width_enabled(cx) {
+            return;
+        }
+        match event {
+            InputEvent::Change | InputEvent::PressEnter { .. } | InputEvent::Blur => {
+                let Some(input) = &self.width_input else {
+                    return;
+                };
+                let text = input.read(cx).value();
+                if let Some(value) = parse_width(text.as_ref()) {
+                    self.set_width(value, window, cx);
+                }
+                if !matches!(event, InputEvent::Change) {
+                    self.write_width_input(window, cx);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn on_width_wheel(&mut self, event: &ScrollEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.width_enabled(cx) {
+            return;
+        }
+        let delta = event.delta.pixel_delta(px(20.));
+        let axis = if delta.y != px(0.) { delta.y } else { delta.x };
+        if axis == px(0.) {
+            return;
+        }
+        let step = if event.modifiers.shift { 10 } else { 1 };
+        let signed = if axis > px(0.) { step } else { -step };
+        self.set_width(self.width.saturating_add(signed), window, cx);
+        cx.stop_propagation();
+    }
 }
 
 fn clamp_crossfeed(value: i16) -> i16 {
@@ -295,11 +407,39 @@ fn parse_crossfeed(text: &str) -> Option<i16> {
 }
 
 fn slider_i16(value: SliderValue) -> i16 {
-    let raw = match value {
+    clamp_crossfeed(slider_raw(value).round() as i16)
+}
+
+fn clamp_width(value: i16) -> i16 {
+    value.clamp(WIDTH_MIN, WIDTH_MAX)
+}
+
+fn parse_width(text: &str) -> Option<i16> {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    trimmed
+        .parse::<i16>()
+        .ok()
+        .or_else(|| {
+            trimmed
+                .parse::<f32>()
+                .ok()
+                .map(|value| value.round() as i16)
+        })
+        .map(clamp_width)
+}
+
+fn slider_width(value: SliderValue) -> i16 {
+    clamp_width(slider_raw(value).round() as i16)
+}
+
+fn slider_raw(value: SliderValue) -> f32 {
+    match value {
         SliderValue::Single(value) => value,
         SliderValue::Range(start, _) => start,
-    };
-    clamp_crossfeed(raw.round() as i16)
+    }
 }
 
 impl Render for SettingsPanel {
@@ -307,6 +447,7 @@ impl Render for SettingsPanel {
         let theme = cx.theme().clone();
         let stereo = self.stereo(cx);
         let xfeed_enabled = stereo;
+        let width_enabled = stereo;
         let category = self.category;
         let id = self.id.clone();
         let ref_names = category.reflevel_names();
@@ -421,6 +562,38 @@ impl Render for SettingsPanel {
         }
         body = body.child(phase);
 
+        if let (Some(slider), Some(input)) = (&self.width_slider, &self.width_input) {
+            body = body.child(
+                div()
+                    .id(SharedString::from(format!("{id}-width-row")))
+                    .flex()
+                    .items_center()
+                    .gap_4()
+                    .when(width_enabled, |this| {
+                        this.on_scroll(cx.listener(Self::on_width_wheel))
+                    })
+                    .when(!width_enabled, |this| this.opacity(0.55))
+                    .child(
+                        div()
+                            .text_xs()
+                            .whitespace_nowrap()
+                            .text_color(theme.muted_foreground)
+                            .child("Width"),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(WIDTH_SLIDER_MIN_WIDTH)
+                            .child(Slider::new(slider).w_full().disabled(!width_enabled)),
+                    )
+                    .child(
+                        div()
+                            .w(WIDTH_BOX_WIDTH)
+                            .child(Input::new(input).small().disabled(!width_enabled)),
+                    ),
+            );
+        }
+
         if let (Some(slider), Some(input)) = (&self.crossfeed_slider, &self.crossfeed_input) {
             body = body.child(
                 div()
@@ -459,7 +632,7 @@ impl Render for SettingsPanel {
 
 #[cfg(test)]
 mod tests {
-    use super::{clamp_crossfeed, parse_crossfeed};
+    use super::{clamp_crossfeed, clamp_width, parse_crossfeed, parse_width};
 
     #[test]
     fn crossfeed_clamps_to_existing_range() {
@@ -470,5 +643,17 @@ mod tests {
         assert_eq!(parse_crossfeed("7"), Some(7));
         assert_eq!(parse_crossfeed(" 11 "), Some(10));
         assert_eq!(parse_crossfeed(""), None);
+    }
+
+    #[test]
+    fn width_clamps_to_oscmix_range() {
+        assert_eq!(clamp_width(-140), -100);
+        assert_eq!(clamp_width(-100), -100);
+        assert_eq!(clamp_width(0), 0);
+        assert_eq!(clamp_width(100), 100);
+        assert_eq!(clamp_width(140), 100);
+        assert_eq!(parse_width("-40"), Some(-40));
+        assert_eq!(parse_width(" 120 "), Some(100));
+        assert_eq!(parse_width(""), None);
     }
 }
