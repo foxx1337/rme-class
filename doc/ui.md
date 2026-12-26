@@ -318,9 +318,11 @@ dB fields reuse `VolumeFader`:
 - Volume cal on Analog and Phones outputs: −6…+6 dB
 - EQ band gain: −20…+20 dB
 
-M/S Proc. and Phase R appear only while the strip is stereo. Phase L and
-Phase R use the same small toggle as 48V. 48V has the tooltip `Phantom
-power`. Autoset has the tooltip `Automatically set the input gain`.
+M/S Proc. and Phase R appear only while the strip is stereo. A mono strip
+labels the phase toggle `Phase`. A joined stereo strip keeps `Phase L`
+and `Phase R`. Those toggles use the same small switch as 48V. 48V has
+the tooltip `Phantom power`. Autoset has the tooltip `Automatically set
+the input gain`.
 
 | Category | Settings fields |
 | --- | --- |

@@ -240,7 +240,7 @@ impl Render for SettingsPanel {
         let mut phase = div().flex().gap_1().items_center().child(
             Switch::new(SharedString::from(format!("{id}-phase-l")))
                 .small()
-                .label("Phase L")
+                .label(if stereo { "Phase L" } else { "Phase" })
                 .checked(self.phase_l)
                 .on_change(cx.listener(|this, checked, _, cx| {
                     this.phase_l = *checked;
