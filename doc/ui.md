@@ -44,7 +44,7 @@ and three strip rows, including Output, fit without vertical scroll.
 `ui-test` uses the same control scale against its 1480×760 design window.
 Window position and size persist in `ui.toml` as `window_x`, `window_y`,
 `window_width`, and `window_height`, and restore on launch. A saved size
-still restores.
+still restores. Geometry is written after a move or resize settles.
 
 ## Fader range
 

@@ -1,6 +1,6 @@
 //! Wired UCX II mixer window. Uses the approved strip and pop-out controls.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::label::Label;
@@ -39,6 +39,8 @@ pub struct MixerApp {
     applying: bool,
     pending_apply: bool,
     persist_dirty: bool,
+    pending_window_bounds: Option<(f32, f32, f32, f32)>,
+    window_bounds_changed_at: Option<Instant>,
     _subscriptions: Vec<Subscription>,
     _poll: Task<()>,
 }
@@ -128,6 +130,8 @@ impl MixerApp {
             applying: false,
             pending_apply: false,
             persist_dirty: false,
+            pending_window_bounds: None,
+            window_bounds_changed_at: None,
             _subscriptions: subscriptions,
             _poll: poll,
         }
@@ -145,6 +149,7 @@ impl MixerApp {
                 }
             }
         }
+        self.settle_window_bounds();
         if self.persist_dirty && !self.any_fader_dragging(cx) {
             self.flush_config();
         }
@@ -246,10 +251,42 @@ impl MixerApp {
 
     fn remember_window_bounds(&mut self, window: &Window) {
         let bounds = window.window_bounds().get_bounds();
-        let x = f32::from(bounds.origin.x);
-        let y = f32::from(bounds.origin.y);
-        let width = f32::from(bounds.size.width);
-        let height = f32::from(bounds.size.height);
+        let next = (
+            f32::from(bounds.origin.x),
+            f32::from(bounds.origin.y),
+            f32::from(bounds.size.width),
+            f32::from(bounds.size.height),
+        );
+        if self.pending_window_bounds == Some(next) {
+            return;
+        }
+        let saved = (
+            self.config.window_x,
+            self.config.window_y,
+            self.config.window_width,
+            self.config.window_height,
+        );
+        if saved == (Some(next.0), Some(next.1), Some(next.2), Some(next.3))
+            && self.pending_window_bounds.is_none()
+        {
+            return;
+        }
+        self.pending_window_bounds = Some(next);
+        self.window_bounds_changed_at = Some(Instant::now());
+    }
+
+    fn settle_window_bounds(&mut self) {
+        let Some(changed_at) = self.window_bounds_changed_at else {
+            return;
+        };
+        if changed_at.elapsed() < Duration::from_millis(250) {
+            return;
+        }
+        let Some((x, y, width, height)) = self.pending_window_bounds else {
+            return;
+        };
+        self.window_bounds_changed_at = None;
+        self.pending_window_bounds = None;
         if self.config.window_x == Some(x)
             && self.config.window_y == Some(y)
             && self.config.window_width == Some(width)
