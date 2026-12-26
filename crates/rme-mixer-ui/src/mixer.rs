@@ -290,13 +290,11 @@ impl Render for MixerApp {
         let theme = cx.theme();
         self.remember_window_bounds(window);
         div()
-            .id("mixer")
             .flex()
             .flex_col()
             .size_full()
             .gap_3()
             .p_3()
-            .overflow_y_scroll()
             .bg(theme.background)
             .text_color(theme.foreground)
             .child(
@@ -392,7 +390,11 @@ fn restored_bounds(cx: &App) -> Bounds<Pixels> {
             origin: point(px(x), px(y)),
             size: size(px(width), px(height)),
         },
-        _ => Bounds::centered(None, size(px(1600.), px(980.)), cx),
+        _ => Bounds::centered(
+            None,
+            size(px(MIXER_DESIGN_WIDTH), px(MIXER_DESIGN_HEIGHT)),
+            cx,
+        ),
     }
 }
 

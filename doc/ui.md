@@ -36,14 +36,15 @@ open. The Submix dropdown is 140 px wide at scale 1. A Dark checkbox on the titl
 switches the theme. UI-only choices persist in `$XDG_CONFIG_HOME/rme-mixer/ui.toml`, or
 `~/.config/rme-mixer/ui.toml`. The `dark` key restores the theme on launch.
 The mixer computes one scale from the window size:
-`min(width / 1600, height / 980)`. Scale 1 keeps today's layout. Pixel
-sizes are multiplied by that scale. Text follows the same scale through
-the window rem size. Rows still scroll horizontally if the scaled strips
-do not fit. The mixer window scrolls vertically if the three rows do not
-fit, so a vertical-only resize does not clip the Output row.
+`min(width / 1600, height / 1320)`. Scale 1 keeps the default layout.
+Pixel sizes are multiplied by that scale. Text follows the same scale
+through the window rem size. Rows still scroll horizontally if the scaled
+strips do not fit. The default window is 1600×1320 so the title, Submix,
+and three strip rows, including Output, fit without vertical scroll.
 `ui-test` uses the same control scale against its 1480×760 design window.
 Window position and size persist in `ui.toml` as `window_x`, `window_y`,
-`window_width`, and `window_height`, and restore on launch.
+`window_width`, and `window_height`, and restore on launch. A saved size
+still restores.
 
 ## Fader range
 

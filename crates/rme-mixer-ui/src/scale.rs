@@ -5,9 +5,9 @@ use gpui_kit::{px, Pixels, Size};
 /// Default gpui rem size. Text scales with this value.
 pub const BASE_REM_PX: f32 = 16.0;
 
-/// Mixer window size that keeps today's layout.
+/// Mixer window size that fits the title, Submix, and three strip rows.
 pub const MIXER_DESIGN_WIDTH: f32 = 1600.0;
-pub const MIXER_DESIGN_HEIGHT: f32 = 980.0;
+pub const MIXER_DESIGN_HEIGHT: f32 = 1320.0;
 
 /// ui-test window size that keeps today's layout.
 pub const UI_TEST_DESIGN_WIDTH: f32 = 1480.0;
@@ -49,7 +49,7 @@ mod tests {
     #[test]
     fn tighter_axis_sets_the_scale() {
         let scale = window_scale(
-            size(px(800.0), px(980.0)),
+            size(px(800.0), px(MIXER_DESIGN_HEIGHT)),
             MIXER_DESIGN_WIDTH,
             MIXER_DESIGN_HEIGHT,
         );
