@@ -314,5 +314,7 @@ has the tooltip `Automatically set the input gain`.
 
 Low Cut lives in the EQ panel on Input and Output. It has enable, then
 one line with the label `Slope` next to a dropdown with 6/12/18/24 dB/o
-and the label `Frequency` next to an input box for 20…500 Hz.
+and the label `Frequency` next to an input box for 20…500 Hz. Slope and
+Frequency stay disabled while Low Cut is off. If the EQ toggle is off,
+Low Cut, Slope, and Frequency stay disabled.
 Playback has no EQ or Low Cut.

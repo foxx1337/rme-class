@@ -237,7 +237,7 @@ impl EqPanel {
         });
         subscriptions.push(cx.subscribe(&slope, |this, _, event, cx| {
             let SelectEvent::Confirm(value) = event;
-            if this.eq {
+            if this.eq && this.lowcut {
                 if let Some(name) = value {
                     if let Some(index) = LOWCUT_SLOPES.iter().position(|slope| slope == name) {
                         this.lowcut_slope = index;
@@ -322,7 +322,7 @@ impl EqPanel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.eq {
+        if !self.eq || !self.lowcut {
             return;
         }
         match event {
@@ -375,6 +375,7 @@ impl Render for EqPanel {
         let theme = cx.theme().clone();
         let id = self.id.clone();
         let eq_on = self.eq;
+        let lowcut_on = self.eq && self.lowcut;
         let bands = self.plot_bands();
         let lowcut_order = if self.lowcut {
             self.lowcut_slope + 1
@@ -566,7 +567,7 @@ impl Render for EqPanel {
                         .child(
                             div()
                                 .w(px(96.))
-                                .child(Select::new(&self.slope).small().disabled(!eq_on)),
+                                .child(Select::new(&self.slope).small().disabled(!lowcut_on)),
                         )
                         .child(
                             div()
@@ -576,7 +577,9 @@ impl Render for EqPanel {
                         )
                         .child(
                             div().w(px(72.)).child(
-                                Input::new(&self.lowcut_freq_input).small().disabled(!eq_on),
+                                Input::new(&self.lowcut_freq_input)
+                                    .small()
+                                    .disabled(!lowcut_on),
                             ),
                         ),
                 );
