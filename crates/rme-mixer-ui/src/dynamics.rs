@@ -68,7 +68,7 @@ const DYNAMICS_PARAMS: [ParamSpec; 7] = [
         decimals: 1,
         unit_db: true,
         default: 0.0,
-        tooltip: Some("Comp. Thres. dB"),
+        tooltip: Some("Compression Threshold dB"),
     },
     ParamSpec {
         id: "comp-ratio",
