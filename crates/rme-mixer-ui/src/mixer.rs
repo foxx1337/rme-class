@@ -139,7 +139,7 @@ impl MixerApp {
                 }
             }
         }
-        if self.persist_dirty {
+        if self.persist_dirty && !self.any_fader_dragging(cx) {
             self.flush_config();
         }
         cx.notify();
@@ -181,15 +181,24 @@ impl MixerApp {
     }
 
     fn on_strip_event(&mut self, index: usize, event: &ChannelStripEvent, cx: &mut Context<Self>) {
-        if self.applying || !matches!(event, ChannelStripEvent::Edited) {
+        if self.applying {
+            return;
+        }
+        if !matches!(
+            event,
+            ChannelStripEvent::Edited | ChannelStripEvent::Popout(_)
+        ) {
             return;
         }
         let live = self.strips[index].strip.read(cx).live(cx);
         let before = self.strips[index].last.clone();
-        self.refresh_meter_demand(cx);
+        if matches!(event, ChannelStripEvent::Popout(_)) {
+            self.refresh_meter_demand(cx);
+        }
         if live == before {
             return;
         }
+        let config_before = self.config.clone();
         let writes = writes_for_edit(
             self.strips[index].row,
             self.strips[index].pair,
@@ -200,7 +209,9 @@ impl MixerApp {
         );
         self.strips[index].last = live;
         self.host.send_writes(writes);
-        self.persist_dirty = true;
+        if self.config != config_before {
+            self.persist_dirty = true;
+        }
         cx.notify();
     }
 
@@ -215,6 +226,12 @@ impl MixerApp {
             autolevel_meters: dynamics,
             durec_status: false,
         });
+    }
+
+    fn any_fader_dragging(&self, cx: &App) -> bool {
+        self.strips
+            .iter()
+            .any(|row| row.strip.read(cx).fader_dragging(cx))
     }
 
     fn flush_config(&mut self) {

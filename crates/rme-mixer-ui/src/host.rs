@@ -1,12 +1,13 @@
 //! Background UCX II session owner. The UI thread never blocks on MIDI.
 
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use rme_ucxii::{list_devices, open, ConnectionState, Event, MeterDemand, Session, UcxiiState};
 
-use crate::bind::{apply_write, WriteOp};
+use crate::bind::{apply_write, coalesce_writes, WriteOp};
 
 #[derive(Clone, Debug)]
 pub enum HostEvent {
@@ -15,14 +16,15 @@ pub enum HostEvent {
 }
 
 enum HostCmd {
-    Writes(Vec<WriteOp>),
-    Meter(MeterDemand),
+    Wake,
     Stop,
 }
 
 pub struct SessionHost {
     cmd: Sender<HostCmd>,
     events: Receiver<HostEvent>,
+    pending_writes: Arc<Mutex<Vec<WriteOp>>>,
+    pending_meter: Arc<Mutex<Option<MeterDemand>>>,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -30,25 +32,34 @@ impl SessionHost {
     pub fn start() -> Self {
         let (cmd_tx, cmd_rx) = mpsc::channel();
         let (event_tx, event_rx) = mpsc::channel();
+        let pending_writes = Arc::new(Mutex::new(Vec::new()));
+        let pending_meter = Arc::new(Mutex::new(None));
+        let writes = pending_writes.clone();
+        let meter = pending_meter.clone();
         let thread = thread::Builder::new()
             .name("rme-mixer-session".into())
-            .spawn(move || run_host(cmd_rx, event_tx))
+            .spawn(move || run_host(cmd_rx, event_tx, writes, meter))
             .expect("session thread");
         Self {
             cmd: cmd_tx,
             events: event_rx,
+            pending_writes,
+            pending_meter,
             thread: Some(thread),
         }
     }
 
     pub fn send_writes(&self, writes: Vec<WriteOp>) {
-        if !writes.is_empty() {
-            let _ = self.cmd.send(HostCmd::Writes(writes));
+        if writes.is_empty() {
+            return;
         }
+        coalesce_writes(&mut self.pending_writes.lock().unwrap(), writes);
+        let _ = self.cmd.send(HostCmd::Wake);
     }
 
     pub fn set_meter_demand(&self, demand: MeterDemand) {
-        let _ = self.cmd.send(HostCmd::Meter(demand));
+        *self.pending_meter.lock().unwrap() = Some(demand);
+        let _ = self.cmd.send(HostCmd::Wake);
     }
 
     pub fn poll(&self) -> Vec<HostEvent> {
@@ -69,7 +80,12 @@ impl Drop for SessionHost {
     }
 }
 
-fn run_host(cmd_rx: Receiver<HostCmd>, event_tx: Sender<HostEvent>) {
+fn run_host(
+    cmd_rx: Receiver<HostCmd>,
+    event_tx: Sender<HostEvent>,
+    pending_writes: Arc<Mutex<Vec<WriteOp>>>,
+    pending_meter: Arc<Mutex<Option<MeterDemand>>>,
+) {
     let mut session: Option<Session> = None;
     let mut subscription: Option<Receiver<Event>> = None;
     let mut demand = MeterDemand {
@@ -97,26 +113,40 @@ fn run_host(cmd_rx: Receiver<HostCmd>, event_tx: Sender<HostEvent>) {
             }
         }
 
-        match cmd_rx.recv_timeout(Duration::from_millis(30)) {
+        match cmd_rx.recv_timeout(Duration::from_millis(10)) {
             Ok(HostCmd::Stop) => break,
-            Ok(HostCmd::Meter(next)) => {
+            Ok(HostCmd::Wake) => {}
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => break,
+        }
+        while let Ok(cmd) = cmd_rx.try_recv() {
+            if matches!(cmd, HostCmd::Stop) {
+                if let Some(session) = session {
+                    let _ = session.close();
+                }
+                return;
+            }
+        }
+
+        if let Some(next) = pending_meter.lock().unwrap().take() {
+            if next != demand {
                 demand = next;
                 if let Some(session) = &session {
                     let _ = session.set_meter_demand(demand);
                 }
             }
-            Ok(HostCmd::Writes(writes)) => {
-                if let Some(session) = &session {
-                    for write in writes {
-                        if let Err(err) = apply_write(session, &write) {
-                            let _ =
-                                event_tx.send(HostEvent::Status(format!("Write failed: {err}")));
-                        }
-                    }
+        }
+
+        let writes = {
+            let mut pending = pending_writes.lock().unwrap();
+            std::mem::take(&mut *pending)
+        };
+        if let Some(session) = &session {
+            for write in writes {
+                if let Err(err) = apply_write(session, &write) {
+                    let _ = event_tx.send(HostEvent::Status(format!("Write failed: {err}")));
                 }
             }
-            Err(RecvTimeoutError::Timeout) => {}
-            Err(RecvTimeoutError::Disconnected) => break,
         }
 
         if let (Some(live), Some(rx)) = (&session, &subscription) {

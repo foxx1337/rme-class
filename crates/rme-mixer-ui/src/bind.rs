@@ -241,7 +241,7 @@ fn dynamics_from_fx(fx: &ChannelFx) -> DynamicsValues {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum WriteOp {
     Set {
         ctl: Control,
@@ -917,6 +917,62 @@ fn set_f32(ctl: Control, target: Target, value: f32) -> WriteOp {
     }
 }
 
+/// Keep the latest write for each control. Older drag steps are dropped.
+pub fn coalesce_writes(pending: &mut Vec<WriteOp>, incoming: Vec<WriteOp>) {
+    for op in incoming {
+        if let Some(index) = pending
+            .iter()
+            .position(|existing| same_write(existing, &op))
+        {
+            pending[index] = op;
+        } else {
+            pending.push(op);
+        }
+    }
+}
+
+fn same_write(left: &WriteOp, right: &WriteOp) -> bool {
+    match (left, right) {
+        (
+            WriteOp::Set {
+                ctl: left_ctl,
+                target: left_target,
+                ..
+            },
+            WriteOp::Set {
+                ctl: right_ctl,
+                target: right_target,
+                ..
+            },
+        ) => left_ctl == right_ctl && left_target == right_target,
+        (
+            WriteOp::Mix {
+                output: left_out,
+                source: left_src,
+                ..
+            },
+            WriteOp::Mix {
+                output: right_out,
+                source: right_src,
+                ..
+            },
+        ) => left_out == right_out && left_src == right_src,
+        (
+            WriteOp::Stereo {
+                output_bus: left_bus,
+                pair: left_pair,
+                ..
+            },
+            WriteOp::Stereo {
+                output_bus: right_bus,
+                pair: right_pair,
+                ..
+            },
+        ) => left_bus == right_bus && left_pair == right_pair,
+        _ => false,
+    }
+}
+
 pub fn apply_write(session: &rme_ucxii::Session, op: &WriteOp) -> rme_ucxii::Result<()> {
     match op {
         WriteOp::Set { ctl, target, value } => session.set(*ctl, *target, value.clone()),
@@ -953,9 +1009,9 @@ pub fn submix_output_index(pair_or_bus: usize) -> u8 {
 
 #[cfg(test)]
 mod tests {
-    use super::{live_from_snapshot, writes_for_edit, RowKind};
+    use super::{coalesce_writes, live_from_snapshot, writes_for_edit, RowKind, WriteOp};
     use crate::config::MixerConfig;
-    use rme_ucxii::UcxiiState;
+    use rme_ucxii::{Control, Target, UcxiiState, Value};
 
     #[test]
     fn input_live_uses_mix_send_and_mute() {
@@ -987,5 +1043,35 @@ mod tests {
             &mut config,
         );
         assert!(writes.len() >= 2);
+    }
+
+    #[test]
+    fn coalesce_keeps_latest_output_volume() {
+        let mut pending = Vec::new();
+        coalesce_writes(
+            &mut pending,
+            vec![WriteOp::Set {
+                ctl: Control::OutputVolume,
+                target: Target::Output(6),
+                value: Value::Float(-12.0),
+            }],
+        );
+        coalesce_writes(
+            &mut pending,
+            vec![WriteOp::Set {
+                ctl: Control::OutputVolume,
+                target: Target::Output(6),
+                value: Value::Float(-18.0),
+            }],
+        );
+        assert_eq!(pending.len(), 1);
+        assert_eq!(
+            pending[0],
+            WriteOp::Set {
+                ctl: Control::OutputVolume,
+                target: Target::Output(6),
+                value: Value::Float(-18.0),
+            }
+        );
     }
 }
