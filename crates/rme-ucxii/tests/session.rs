@@ -164,6 +164,21 @@ fn set_output_volume_updates_snapshot_before_echo() {
 }
 
 #[test]
+fn set_input_gain_updates_snapshot_before_echo() {
+    let fake = FakeHandle::new();
+    fake.set_echo_writes(false);
+    let session = open_fake(fake.clone(), fast_opts()).expect("open fake");
+    session
+        .set(Control::InputGain, Target::Input(0), Value::Float(12.0))
+        .unwrap();
+    let snap = session.snapshot();
+    let reg = ctl_to_reg(Control::InputGain, Target::Input(0)).unwrap();
+    assert_eq!(snap.raw(reg), Some(120));
+    assert_eq!(snap.inputs[0].gain_db, Some(12.0));
+    session.close().unwrap();
+}
+
+#[test]
 fn set_gain_writes_hardware_and_echo_updates_model() {
     let fake = FakeHandle::new();
     let session = open_fake(fake.clone(), fast_opts()).expect("open fake");

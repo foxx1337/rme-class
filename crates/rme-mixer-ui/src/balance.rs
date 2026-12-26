@@ -59,6 +59,10 @@ impl BalanceControl {
         self.value
     }
 
+    pub fn is_dragging(&self) -> bool {
+        self.dragging
+    }
+
     pub fn set_value(&mut self, value: i16, cx: &mut Context<Self>) {
         let value = clamp_balance(value);
         if value != self.value {

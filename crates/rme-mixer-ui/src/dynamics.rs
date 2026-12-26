@@ -148,6 +148,7 @@ struct ParamControl {
     value: f32,
     slider: Entity<SliderState>,
     input: Entity<InputState>,
+    dragging: bool,
 }
 
 /// Local Dynamics editor shown in the strip D pop-out.
@@ -221,6 +222,48 @@ impl DynamicsPanel {
         }
     }
 
+    pub fn slider_dragging(&self) -> bool {
+        self.dynamics_params.iter().any(|param| param.dragging)
+            || self.autolevel_params.iter().any(|param| param.dragging)
+    }
+
+    pub fn keep_dragged(
+        &self,
+        live: &mut crate::live::DynamicsValues,
+        current: &crate::live::DynamicsValues,
+    ) {
+        if self.dynamics_params[0].dragging {
+            live.gain_db = current.gain_db;
+        }
+        if self.dynamics_params[1].dragging {
+            live.attack = current.attack;
+        }
+        if self.dynamics_params[2].dragging {
+            live.release = current.release;
+        }
+        if self.dynamics_params[3].dragging {
+            live.comp_thres_db = current.comp_thres_db;
+        }
+        if self.dynamics_params[4].dragging {
+            live.comp_ratio = current.comp_ratio;
+        }
+        if self.dynamics_params[5].dragging {
+            live.exp_thres_db = current.exp_thres_db;
+        }
+        if self.dynamics_params[6].dragging {
+            live.exp_ratio = current.exp_ratio;
+        }
+        if self.autolevel_params[0].dragging {
+            live.max_gain_db = current.max_gain_db;
+        }
+        if self.autolevel_params[1].dragging {
+            live.headroom_db = current.headroom_db;
+        }
+        if self.autolevel_params[2].dragging {
+            live.rise_time = current.rise_time;
+        }
+    }
+
     pub fn apply(&mut self, values: DynamicsValues, window: &mut Window, cx: &mut Context<Self>) {
         self.dynamics = values.dynamics;
         self.autolevel = values.autolevel;
@@ -254,9 +297,16 @@ impl DynamicsPanel {
         if dynamics_section && !self.dynamics || !dynamics_section && !self.autolevel {
             return;
         }
-        let (SliderEvent::Change(value) | SliderEvent::Release(value)) = event;
-        let value = slider_f32(*value);
-        self.set_param(dynamics_section, index, value, window, cx);
+        match event {
+            SliderEvent::Change(value) => {
+                self.param_mut(dynamics_section, index).dragging = true;
+                self.set_param(dynamics_section, index, slider_f32(*value), window, cx);
+            }
+            SliderEvent::Release(value) => {
+                self.param_mut(dynamics_section, index).dragging = false;
+                self.set_param(dynamics_section, index, slider_f32(*value), window, cx);
+            }
+        }
     }
 
     fn on_input(
@@ -391,6 +441,7 @@ fn make_param(
         value,
         slider,
         input,
+        dragging: false,
     }
 }
 

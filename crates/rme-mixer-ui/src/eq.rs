@@ -283,6 +283,23 @@ impl EqPanel {
         }
     }
 
+    pub fn slider_dragging(&self, cx: &App) -> bool {
+        self.gains.iter().any(|gain| gain.read(cx).is_dragging())
+    }
+
+    pub fn keep_dragged(
+        &self,
+        live: &mut crate::live::EqValues,
+        current: &crate::live::EqValues,
+        cx: &App,
+    ) {
+        for band in 0..3 {
+            if self.gains[band].read(cx).is_dragging() {
+                live.gain_db[band] = current.gain_db[band];
+            }
+        }
+    }
+
     pub fn apply(&mut self, values: EqValues, window: &mut Window, cx: &mut Context<Self>) {
         self.eq = values.eq;
         self.lowcut = values.lowcut;
@@ -291,9 +308,7 @@ impl EqPanel {
         for band in 0..3 {
             self.band_type[band] = values.band_type[band].min(3);
             self.bands[band].kind = filter_type(band, self.band_type[band]);
-            if !self.gains[band].read(cx).is_dragging() {
-                self.bands[band].gain_db = values.gain_db[band];
-            }
+            self.bands[band].gain_db = values.gain_db[band];
             self.bands[band].freq = values.freq[band].clamp(20.0, 20000.0);
             self.bands[band].q = values.q[band].clamp(0.4, 9.9);
             self.gains[band].update(cx, |fader, cx| {

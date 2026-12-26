@@ -77,6 +77,8 @@ pub struct SettingsPanel {
     width_slider: Option<Entity<SliderState>>,
     width_input: Option<Entity<InputState>>,
     reflevel_select: Option<Entity<SelectState<SearchableVec<&'static str>>>>,
+    width_dragging: bool,
+    crossfeed_dragging: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -181,9 +183,15 @@ impl SettingsPanel {
             subscriptions.push(cx.subscribe_in(
                 slider,
                 window,
-                |this, _, event: &SliderEvent, window, cx| {
-                    let (SliderEvent::Change(value) | SliderEvent::Release(value)) = event;
-                    this.set_crossfeed(slider_i16(*value), window, cx);
+                |this, _, event: &SliderEvent, window, cx| match event {
+                    SliderEvent::Change(value) => {
+                        this.crossfeed_dragging = true;
+                        this.set_crossfeed(slider_i16(*value), window, cx);
+                    }
+                    SliderEvent::Release(value) => {
+                        this.crossfeed_dragging = false;
+                        this.set_crossfeed(slider_i16(*value), window, cx);
+                    }
                 },
             ));
         }
@@ -200,9 +208,15 @@ impl SettingsPanel {
             subscriptions.push(cx.subscribe_in(
                 slider,
                 window,
-                |this, _, event: &SliderEvent, window, cx| {
-                    let (SliderEvent::Change(value) | SliderEvent::Release(value)) = event;
-                    this.set_width(slider_width(*value), window, cx);
+                |this, _, event: &SliderEvent, window, cx| match event {
+                    SliderEvent::Change(value) => {
+                        this.width_dragging = true;
+                        this.set_width(slider_width(*value), window, cx);
+                    }
+                    SliderEvent::Release(value) => {
+                        this.width_dragging = false;
+                        this.set_width(slider_width(*value), window, cx);
+                    }
                 },
             ));
         }
@@ -259,12 +273,58 @@ impl SettingsPanel {
             width_slider,
             width_input,
             reflevel_select,
+            width_dragging: false,
+            crossfeed_dragging: false,
             _subscriptions: subscriptions,
         }
     }
 
     fn stereo(&self, cx: &App) -> bool {
         self.pair.read(cx).volume().stereo
+    }
+
+    pub fn slider_dragging(&self, cx: &App) -> bool {
+        self.gain
+            .as_ref()
+            .is_some_and(|gain| gain.read(cx).is_dragging())
+            || self.fx.read(cx).is_dragging()
+            || self
+                .volume_cal
+                .as_ref()
+                .is_some_and(|cal| cal.read(cx).is_dragging())
+            || self.width_dragging
+            || self.crossfeed_dragging
+    }
+
+    pub fn keep_dragged(
+        &self,
+        live: &mut crate::live::SettingsValues,
+        current: &crate::live::SettingsValues,
+        cx: &App,
+    ) {
+        if self
+            .gain
+            .as_ref()
+            .is_some_and(|gain| gain.read(cx).is_dragging())
+        {
+            live.gain_db = current.gain_db;
+        }
+        if self.fx.read(cx).is_dragging() {
+            live.fx_db = current.fx_db;
+        }
+        if self
+            .volume_cal
+            .as_ref()
+            .is_some_and(|cal| cal.read(cx).is_dragging())
+        {
+            live.volume_cal_db = current.volume_cal_db;
+        }
+        if self.width_dragging {
+            live.width = current.width;
+        }
+        if self.crossfeed_dragging {
+            live.crossfeed = current.crossfeed;
+        }
     }
 
     pub fn values(&self) -> SettingsValues {
@@ -294,36 +354,17 @@ impl SettingsPanel {
         self.reflevel = values.reflevel;
         self.crossfeed = clamp_crossfeed(values.crossfeed);
         self.width = clamp_width(values.width);
-        let gain_dragging = self
-            .gain
-            .as_ref()
-            .map(|gain| gain.read(cx).is_dragging())
-            .unwrap_or(false);
-        let fx_dragging = self.fx.read(cx).is_dragging();
-        let cal_dragging = self
-            .volume_cal
-            .as_ref()
-            .map(|cal| cal.read(cx).is_dragging())
-            .unwrap_or(false);
-        if !gain_dragging {
-            self.gain_db = values.gain_db;
-        }
-        if !fx_dragging {
-            self.fx_db = values.fx_db;
-        }
-        if !cal_dragging {
-            self.volume_cal_db = values.volume_cal_db;
-        }
+        self.gain_db = values.gain_db;
+        self.fx_db = values.fx_db;
+        self.volume_cal_db = values.volume_cal_db;
         if let Some(gain) = &self.gain {
-            gain.update(cx, |fader, cx| {
-                fader.set_value_db(values.gain_db, window, cx)
-            });
+            gain.update(cx, |fader, cx| fader.set_value_db(self.gain_db, window, cx));
         }
         self.fx
-            .update(cx, |fader, cx| fader.set_value_db(values.fx_db, window, cx));
+            .update(cx, |fader, cx| fader.set_value_db(self.fx_db, window, cx));
         if let Some(cal) = &self.volume_cal {
             cal.update(cx, |fader, cx| {
-                fader.set_value_db(values.volume_cal_db, window, cx)
+                fader.set_value_db(self.volume_cal_db, window, cx)
             });
         }
         if let Some(select) = &self.reflevel_select {

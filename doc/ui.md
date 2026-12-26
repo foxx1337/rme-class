@@ -21,13 +21,13 @@ cargo run -p rme-mixer-ui --bin mixer
 It opens the first Fireface UCX II, shows connection status in the chrome,
 and retries after disconnect. Input and playback faders write mix sends to
 the selected Submix. Mix writes update the local mix model immediately.
-Output faders write output volume. Output volume writes update the local
+Output faders write output volume. Every control write updates the local
 snapshot immediately, the same way mix writes do. A later card echo may
-still confirm the value. While a
-`VolumeFader` is being dragged, a card snapshot does not overwrite that
-fader. The card value is applied after the drag ends. During a drag the
-mixer keeps only the latest volume for that control and sends that value,
-without waiting behind older drag steps. Meter demand and `ui.toml` are
+still confirm the value. While any slider is being dragged, a card
+snapshot does not overwrite that slider. The card value is applied after
+the drag ends. During a drag the mixer keeps only the latest value for
+that control and sends that value, without waiting behind older drag
+steps. Meter demand and `ui.toml` are
 not updated on every pointer move. Typed values and the value at drag end
 still reach the card. Channel meters run while the mixer window is open.
 Dynamics and Auto Level meters are requested only while a D pop-out is

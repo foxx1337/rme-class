@@ -266,7 +266,7 @@ impl Session {
     }
 
     /// Write a control. Hardware write; a later register echo still confirms it.
-    /// Output volume is also stored in the local snapshot as soon as the write is sent.
+    /// The local snapshot is updated as soon as the write is sent.
     pub fn set(&self, ctl: Control, target: Target, value: Value) -> Result<()> {
         let (tx, rx) = mpsc::channel();
         self.cmd
@@ -754,6 +754,7 @@ fn do_set(
         let reg = ctl_to_reg(ctl, target)?;
         write_reg(transport, reg, raw)?;
         pending.push((reg, Instant::now()));
+        store_local_register(shared, reg, raw);
         if let Target::Input(i) = target {
             mute_input_matrix(transport, shared, i as usize, raw != 0)?;
         } else if let Target::Playback(i) = target {
@@ -779,15 +780,17 @@ fn do_set(
     let reg = ctl_to_reg(ctl, target)?;
     write_reg(transport, reg, raw)?;
     pending.push((reg, Instant::now()));
-    // Mix writes already update the local matrix. Keep Output volume in the
-    // snapshot as soon as the write is sent so a stale meter snapshot cannot
-    // restore the previous fader value. A later card echo still confirms it.
-    if ctl == Control::OutputVolume {
-        let mut st = shared.state.lock().unwrap();
-        st.registers.insert(reg, raw as i16);
-        st.rebuild_ui();
-    }
+    // Mix writes already update the local matrix in do_set_mix. Every other
+    // control write stores the register now so a stale meter snapshot cannot
+    // restore the previous slider value. A later card echo still confirms it.
+    store_local_register(shared, reg, raw);
     Ok(())
+}
+
+fn store_local_register(shared: &Shared, reg: u16, raw: u16) {
+    let mut st = shared.state.lock().unwrap();
+    st.registers.insert(reg, raw as i16);
+    st.rebuild_ui();
 }
 
 fn mute_input_matrix(
@@ -918,10 +921,12 @@ fn do_set_stereo(
             let reg = ctl_to_reg(Control::OutputStereo, Target::Output(pair + i))?;
             write_reg(transport, reg, stereo as u16)?;
             pending.push((reg, Instant::now()));
+            store_local_register(shared, reg, stereo as u16);
         }
         let mut st = shared.state.lock().unwrap();
         st.mix.output_stereo[pair as usize] = stereo;
         st.mix.output_stereo[pair as usize + 1] = stereo;
+        st.rebuild_ui();
     } else {
         if pair as usize + 1 >= INPUTS {
             // playback pairs live at INPUTS+
@@ -932,16 +937,19 @@ fn do_set_stereo(
             let mut st = shared.state.lock().unwrap();
             st.sources.stereo[base] = stereo;
             st.sources.stereo[base + 1] = stereo;
+            st.rebuild_ui();
             return Ok(());
         }
         for i in 0..2 {
             let reg = ctl_to_reg(Control::InputStereo, Target::Input(pair + i))?;
             write_reg(transport, reg, stereo as u16)?;
             pending.push((reg, Instant::now()));
+            store_local_register(shared, reg, stereo as u16);
         }
         let mut st = shared.state.lock().unwrap();
         st.sources.stereo[pair as usize] = stereo;
         st.sources.stereo[pair as usize + 1] = stereo;
+        st.rebuild_ui();
     }
     Ok(())
 }

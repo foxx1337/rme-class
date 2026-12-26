@@ -326,7 +326,112 @@ impl ChannelStrip {
     }
 
     pub fn fader_dragging(&self, cx: &App) -> bool {
-        self.pair.read(cx).volume_dragging(cx)
+        let pair = self.pair.read(cx);
+        if pair.volume_dragging(cx) || pair.balance().read(cx).is_dragging() {
+            return true;
+        }
+        for chrome in [&self.stereo, &self.left, &self.right] {
+            if chrome
+                .pan
+                .as_ref()
+                .is_some_and(|pan| pan.read(cx).is_dragging())
+                || chrome.settings.read(cx).slider_dragging(cx)
+                || chrome
+                    .eq
+                    .as_ref()
+                    .is_some_and(|eq| eq.read(cx).slider_dragging(cx))
+                || chrome
+                    .dynamics
+                    .as_ref()
+                    .is_some_and(|panel| panel.read(cx).slider_dragging())
+            {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Keep live values for every slider that is still being dragged.
+    pub fn keep_dragged_sliders(&self, live: &mut StripLive, current: &StripLive, cx: &App) {
+        let pair = self.pair.read(cx);
+        if pair.volume().stereo {
+            if pair.linked_fader().read(cx).is_dragging() {
+                live.left_db = current.left_db;
+                live.right_db = current.right_db;
+            }
+        } else {
+            if pair.left_fader().read(cx).is_dragging() {
+                live.left_db = current.left_db;
+            }
+            if pair.right_fader().read(cx).is_dragging() {
+                live.right_db = current.right_db;
+            }
+        }
+        if pair.balance().read(cx).is_dragging() {
+            live.balance = current.balance;
+        }
+        if self
+            .stereo
+            .pan
+            .as_ref()
+            .is_some_and(|pan| pan.read(cx).is_dragging())
+        {
+            live.pan_l = current.pan_l;
+        }
+        if self
+            .left
+            .pan
+            .as_ref()
+            .is_some_and(|pan| pan.read(cx).is_dragging())
+        {
+            live.pan_l = current.pan_l;
+        }
+        if self
+            .right
+            .pan
+            .as_ref()
+            .is_some_and(|pan| pan.read(cx).is_dragging())
+        {
+            live.pan_r = current.pan_r;
+        }
+        self.stereo.settings.read(cx).keep_dragged(
+            &mut live.settings_stereo,
+            &current.settings_stereo,
+            cx,
+        );
+        self.left
+            .settings
+            .read(cx)
+            .keep_dragged(&mut live.settings_l, &current.settings_l, cx);
+        self.right
+            .settings
+            .read(cx)
+            .keep_dragged(&mut live.settings_r, &current.settings_r, cx);
+        if let Some(eq) = &self.stereo.eq {
+            eq.read(cx)
+                .keep_dragged(&mut live.eq_stereo, &current.eq_stereo, cx);
+        }
+        if let Some(eq) = &self.left.eq {
+            eq.read(cx).keep_dragged(&mut live.eq_l, &current.eq_l, cx);
+        }
+        if let Some(eq) = &self.right.eq {
+            eq.read(cx).keep_dragged(&mut live.eq_r, &current.eq_r, cx);
+        }
+        if let Some(panel) = &self.stereo.dynamics {
+            panel
+                .read(cx)
+                .keep_dragged(&mut live.dynamics_stereo, &current.dynamics_stereo);
+        }
+        if let Some(panel) = &self.left.dynamics {
+            panel
+                .read(cx)
+                .keep_dragged(&mut live.dynamics_l, &current.dynamics_l);
+        }
+        if let Some(panel) = &self.right.dynamics {
+            panel
+                .read(cx)
+                .keep_dragged(&mut live.dynamics_r, &current.dynamics_r);
+        }
     }
 
     pub fn live(&self, cx: &App) -> StripLive {

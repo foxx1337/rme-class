@@ -160,11 +160,9 @@ impl MixerApp {
             let mut live = live_from_snapshot(row.row, row.pair, &snap, &self.config);
             let (left, right) = pair_names(row.row, row.pair, Some(&snap));
             let current = row.strip.read(cx).live(cx);
-            let dragging = row.strip.read(cx).fader_dragging(cx);
-            if dragging {
-                live.left_db = current.left_db;
-                live.right_db = current.right_db;
-            }
+            row.strip
+                .read(cx)
+                .keep_dragged_sliders(&mut live, &current, cx);
             let mut controls = live.clone();
             controls.peak_l = row.last.peak_l;
             controls.peak_r = row.last.peak_r;

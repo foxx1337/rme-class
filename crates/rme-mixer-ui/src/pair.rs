@@ -201,7 +201,6 @@ impl VolumePair {
     }
 
     /// Apply hardware or mix levels without emitting a user edit.
-    /// A fader that is being dragged keeps its current value.
     pub fn apply_levels(
         &mut self,
         stereo: bool,
@@ -211,21 +210,12 @@ impl VolumePair {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let linked_drag = self.linked.read(cx).is_dragging();
-        let left_drag = self.left.read(cx).is_dragging();
-        let right_drag = self.right.read(cx).is_dragging();
         if stereo {
-            if !linked_drag {
-                self.volume = StereoVolume::new(self.volume.scale, true, left_db, right_db);
-            }
+            self.volume = StereoVolume::new(self.volume.scale, true, left_db, right_db);
         } else {
             self.volume.set_stereo(false);
-            if !left_drag {
-                self.volume.set_left(left_db);
-            }
-            if !right_drag {
-                self.volume.set_right(right_db);
-            }
+            self.volume.set_left(left_db);
+            self.volume.set_right(right_db);
         }
         self.balance
             .update(cx, |control, cx| control.set_value(balance, cx));
