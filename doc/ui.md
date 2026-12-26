@@ -274,8 +274,28 @@ on −20…+20 dB. The gain numeric boxes are 52 px wide so values such as
 17.1 fit. Band 1 types are Peak, Low Shelf, High Pass, and Low
 Pass. Band 2 is Peak. Band 3 types are Peak, High Shelf, Low Pass, and
 High Pass. Frequency is 20…20000 Hz and Q is 0.4…9.9, both edited in
-plain input boxes. Dynamics is still a stub. Playback has no EQ or D
-buttons.
+plain input boxes. Playback has no EQ or D buttons.
+
+The D panel has two independent sections. Dynamics and Auto Level each
+use the same small toggle as 48V and EQ. Dynamics off disables Gain,
+Attack, Release, Comp. Thres., Comp. Ratio, Exp. Thres., and Exp. Ratio.
+Auto Level off disables Max Gain, Headroom, and Rise Time. Each toggle
+stays usable. Dynamics Gain is a short vertical fader on −30…+30 dB with
+a 60 px box under the slider. The other values are a label, horizontal
+slider, and 60 px box:
+
+- Attack: 0…200, step 1
+- Release: 100…999, step 1
+- Comp. Thres.: −60.0…0.0 dB, step 0.1
+- Comp. Ratio: 1.0…10.0, step 0.1
+- Exp. Thres.: −99.0…+20.0 dB, step 0.1
+- Exp. Ratio: 1.0…10.0, step 0.1
+- Max Gain: 0.0…18.0 dB, step 0.1
+- Headroom: 3.0…12.0 dB, step 0.1
+- Rise Time: 0.1…9.9, step 0.1
+
+dB fields show the unit in the label. Attack, Release, ratios, and Rise
+Time show the number only. Values clamp to those ranges.
 
 The Settings panel holds local fake state. It does not talk to the card.
 Every strip uses one fixed size: 107 px wide and 360 px tall. Stereo and
@@ -296,6 +316,7 @@ dB fields reuse `VolumeFader`:
 - FX Send on inputs and playback, FX Return on outputs: mixer scale
 - Volume cal on Analog and Phones outputs: −6…+6 dB
 - EQ band gain: −20…+20 dB
+- Dynamics gain: −30…+30 dB
 
 M/S Proc. and Phase R appear only while the strip is stereo. Phase L uses
 the same small toggle as 48V. 48V has the tooltip `Phantom power`. Autoset

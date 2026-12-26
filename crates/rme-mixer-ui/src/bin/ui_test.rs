@@ -225,7 +225,7 @@ impl UiTest {
             strips,
             submix,
             submix_name: SUBMIX_DESTINATIONS[0].into(),
-            status: "Click a strip to select it. M mute, S solo. ⚙ opens Settings; EQ has the 3-band EQ, plot, and Low Cut; D is still a stub.".into(),
+            status: "Click a strip to select it. M mute, S solo. ⚙ opens Settings; EQ has the 3-band EQ, plot, and Low Cut; D has Dynamics and Auto Level.".into(),
             tick: 0.0,
             _subscriptions: subscriptions,
             _meter_task: meter_task,

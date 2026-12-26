@@ -11,6 +11,7 @@ use gpui_kit::*;
 
 use crate::balance::BALANCE_HEIGHT;
 use crate::db::VolumeScale;
+use crate::dynamics::DynamicsPanel;
 use crate::eq::EqPanel;
 use crate::fader::TRACK_HIT_WIDTH;
 use crate::meter::{LevelMeter, MeterPair};
@@ -155,6 +156,7 @@ pub enum ChannelStripEvent {
 struct StripChrome {
     settings: Entity<SettingsPanel>,
     eq: Option<Entity<EqPanel>>,
+    dynamics: Option<Entity<DynamicsPanel>>,
     mute: bool,
     solo: bool,
     selected: bool,
@@ -174,9 +176,13 @@ impl StripChrome {
         let eq = category
             .has_eq_dyn()
             .then(|| cx.new(|cx| EqPanel::new(format!("{id}-eq"), category, window, cx)));
+        let dynamics = category
+            .has_eq_dyn()
+            .then(|| cx.new(|cx| DynamicsPanel::new(format!("{id}-dyn"), window, cx)));
         Self {
             settings,
             eq,
+            dynamics,
             mute: false,
             solo: false,
             selected: false,
@@ -299,6 +305,7 @@ impl ChannelStrip {
                     self.stereo.popout,
                     self.stereo.settings.clone(),
                     self.stereo.eq.clone(),
+                    self.stereo.dynamics.clone(),
                 ),
             ),
             StripSide::Left => (
@@ -311,6 +318,7 @@ impl ChannelStrip {
                     self.left.popout,
                     self.left.settings.clone(),
                     self.left.eq.clone(),
+                    self.left.dynamics.clone(),
                 ),
             ),
             StripSide::Right => (
@@ -323,10 +331,11 @@ impl ChannelStrip {
                     self.right.popout,
                     self.right.settings.clone(),
                     self.right.eq.clone(),
+                    self.right.dynamics.clone(),
                 ),
             ),
         };
-        let (mute, solo, selected, popout, settings, eq) = chrome_snapshot;
+        let (mute, solo, selected, popout, settings, eq, dynamics) = chrome_snapshot;
 
         let popout_buttons = div()
             .flex()
@@ -535,41 +544,38 @@ impl ChannelStrip {
                 .bg(theme.background)
                 .min_w(if kind == PopoutKind::Eq {
                     px(360.)
+                } else if kind == PopoutKind::Dynamics {
+                    px(300.)
                 } else {
                     px(180.)
                 })
                 .h(STRIP_HEIGHT)
                 .overflow_y_scroll()
-                .when(kind != PopoutKind::Eq, |this| {
-                    this.child(
-                        div()
-                            .text_sm()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(kind.title()),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(theme.muted_foreground)
-                            .child(category.label()),
-                    )
-                });
+                .when(
+                    kind != PopoutKind::Eq && kind != PopoutKind::Dynamics,
+                    |this| {
+                        this.child(
+                            div()
+                                .text_sm()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(kind.title()),
+                        )
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(theme.muted_foreground)
+                                .child(category.label()),
+                        )
+                    },
+                );
             if kind == PopoutKind::Settings {
                 body = body.child(settings);
             } else if kind == PopoutKind::Eq {
                 if let Some(eq) = eq {
                     body = body.child(eq);
                 }
-            } else {
-                for line in ["Dynamics", "Compressor", "Expander", "Auto Level"] {
-                    body = body.child(div().text_xs().text_color(theme.foreground).child(line));
-                }
-                body = body.child(
-                    div()
-                        .text_xs()
-                        .text_color(theme.muted_foreground)
-                        .child("Stub for this review. Fields come later."),
-                );
+            } else if let Some(dynamics) = dynamics {
+                body = body.child(dynamics);
             }
             body
         });
