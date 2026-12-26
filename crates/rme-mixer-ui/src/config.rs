@@ -21,6 +21,9 @@ pub struct MixerConfig {
     pub output_solo: [bool; 20],
     pub playback_mute: [bool; 20],
     pub output_width: [i16; 20],
+    /// Dark theme. Missing in older `ui.toml` files, which stay light.
+    #[serde(default)]
+    pub dark: bool,
 }
 
 impl Default for MixerConfig {
@@ -36,6 +39,7 @@ impl Default for MixerConfig {
             output_solo: [false; 20],
             playback_mute: [false; 20],
             output_width: [100; 20],
+            dark: false,
         }
     }
 }
@@ -91,9 +95,28 @@ mod tests {
         config.submix = 3;
         config.playback_stereo[1] = false;
         config.output_width[6] = 40;
+        config.dark = true;
         save_to(&path, &config).unwrap();
         let loaded = load_from(&path).unwrap();
         assert_eq!(loaded, config);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn missing_dark_defaults_to_light() {
+        let dir =
+            std::env::temp_dir().join(format!("rme-mixer-config-dark-{}", std::process::id()));
+        let path = dir.join("ui.toml");
+        save_to(&path, &MixerConfig::default()).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        let stripped: String = text
+            .lines()
+            .filter(|line| !line.starts_with("dark"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        std::fs::write(&path, stripped).unwrap();
+        let loaded = load_from(&path).unwrap();
+        assert!(!loaded.dark);
         let _ = std::fs::remove_dir_all(dir);
     }
 }

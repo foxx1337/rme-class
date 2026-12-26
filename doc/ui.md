@@ -31,8 +31,9 @@ without waiting behind older drag steps. Meter demand and `ui.toml` are
 not updated on every pointer move. Typed values and the value at drag end
 still reach the card. Channel meters run while the mixer window is open.
 Dynamics and Auto Level meters are requested only while a D pop-out is
-open. UI-only choices persist in `$XDG_CONFIG_HOME/rme-mixer/ui.toml`, or
-`~/.config/rme-mixer/ui.toml`.
+open. The Submix dropdown is 140 px wide. A Dark toggle on the title row
+switches the theme. UI-only choices persist in `$XDG_CONFIG_HOME/rme-mixer/ui.toml`, or
+`~/.config/rme-mixer/ui.toml`. The `dark` key restores the theme on launch.
 
 ## Fader range
 
@@ -250,9 +251,12 @@ the left peak at `-inf`.
 
 ## Themes
 
-`ui-test` has a Light / Dark radio. It calls `Theme::change` and paints from
+`ui-test` has a Light / Dark radio. The wired mixer has a Dark toggle.
+Both call `Theme::change` and paint from
 `cx.theme()` tokens: `background`, `foreground`, `muted`, `muted_foreground`,
 `border`, `primary`, `blue`, `ring`, `success`, `warning`, and `danger`.
+The mixer stores the Dark choice in `ui.toml` as `dark` and restores it
+on launch.
 
 Strip cards use `background` and `border`. A selected strip uses `ring`.
 Fader fill uses `blue`. Balance thumb uses `primary`.
@@ -282,8 +286,9 @@ A joined stereo pair is one strip:
   that button bottom aligns with the slider.
 
 Submix destination is one global application setting, with a single
-control. Strips do not show a per-strip output label. Input and playback
-faders address that one selected output. Output faders set output volume.
+control. The wired mixer dropdown is 140 px wide. Strips do not show a
+per-strip output label. Input and playback faders address that one
+selected output. Output faders set output volume.
 
 Turning Stereo off splits the pair into two independent mono strips. Each
 mono strip keeps its own Stereo toggle, mute, solo, fader, and Settings /

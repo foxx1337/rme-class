@@ -4,7 +4,8 @@ use std::time::Duration;
 
 use gpui_kit::component::label::Label;
 use gpui_kit::component::select::{SearchableVec, Select, SelectEvent, SelectState};
-use gpui_kit::component::{ActiveTheme, IndexPath, Sizable as _};
+use gpui_kit::component::switch::Switch;
+use gpui_kit::component::{ActiveTheme, IndexPath, Sizable as _, Theme, ThemeMode};
 use gpui_kit::*;
 use rme_ucxii::{MeterDemand, UcxiiState};
 
@@ -16,6 +17,9 @@ use crate::config::{load as load_config, save as save_config, MixerConfig};
 use crate::host::{HostEvent, SessionHost};
 use crate::live::StripLive;
 use crate::strip::{ChannelStrip, ChannelStripEvent};
+
+/// Fits the longest Submix label, `Phones 7/8`, plus the chevron.
+const SUBMIX_WIDTH: Pixels = px(140.);
 
 struct RowStrip {
     row: RowKind,
@@ -41,6 +45,7 @@ pub struct MixerApp {
 impl MixerApp {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let config = load_config();
+        apply_theme(config.dark, window, cx);
         let mut strips = Vec::new();
         for row in [RowKind::Input, RowKind::Playback, RowKind::Output] {
             for pair in 0..row.pair_count() {
@@ -266,9 +271,30 @@ impl Render for MixerApp {
                 div()
                     .flex()
                     .items_center()
+                    .justify_between()
                     .gap_3()
-                    .child(Label::new("Fireface UCX II"))
-                    .child(Label::new(self.status.clone()).text_color(theme.muted_foreground)),
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_3()
+                            .child(Label::new("Fireface UCX II"))
+                            .child(
+                                Label::new(self.status.clone()).text_color(theme.muted_foreground),
+                            ),
+                    )
+                    .child(
+                        Switch::new("theme-dark")
+                            .small()
+                            .label("Dark")
+                            .checked(self.config.dark)
+                            .on_change(cx.listener(|this, checked: &bool, window, cx| {
+                                this.config.dark = *checked;
+                                apply_theme(this.config.dark, window, cx);
+                                this.flush_config();
+                                cx.notify();
+                            })),
+                    ),
             )
             .child(
                 div()
@@ -276,12 +302,25 @@ impl Render for MixerApp {
                     .items_center()
                     .gap_3()
                     .child(Label::new("Submix"))
-                    .child(Select::new(&self.submix).small()),
+                    .child(
+                        div()
+                            .w(SUBMIX_WIDTH)
+                            .child(Select::new(&self.submix).small().menu_width(SUBMIX_WIDTH)),
+                    ),
             )
             .child(self.row_view("Input", RowKind::Input, theme.muted_foreground))
             .child(self.row_view("Playback", RowKind::Playback, theme.muted_foreground))
             .child(self.row_view("Output", RowKind::Output, theme.muted_foreground))
     }
+}
+
+fn apply_theme(dark: bool, window: &mut Window, cx: &mut App) {
+    let mode = if dark {
+        ThemeMode::Dark
+    } else {
+        ThemeMode::Light
+    };
+    Theme::change(mode, Some(window), cx);
 }
 
 impl MixerApp {
