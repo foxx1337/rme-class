@@ -280,10 +280,10 @@ The D panel has two independent sections. Dynamics and Auto Level each
 use the same small toggle as 48V and EQ. Dynamics off disables Gain,
 Attack, Release, Comp. Thres., Comp. Ratio, Exp. Thres., and Exp. Ratio.
 Auto Level off disables Max Gain, Headroom, and Rise Time. Each toggle
-stays usable. Dynamics Gain is a short vertical fader on −30…+30 dB with
-a 60 px box under the slider. The other values are a label, horizontal
+stays usable. Every Dynamics and Auto Level value is a label, horizontal
 slider, and 60 px box:
 
+- Gain: −30.0…+30.0 dB, step 0.1
 - Attack: 0…200, step 1
 - Release: 100…999, step 1
 - Comp. Thres.: −60.0…0.0 dB, step 0.1
@@ -316,7 +316,6 @@ dB fields reuse `VolumeFader`:
 - FX Send on inputs and playback, FX Return on outputs: mixer scale
 - Volume cal on Analog and Phones outputs: −6…+6 dB
 - EQ band gain: −20…+20 dB
-- Dynamics gain: −30…+30 dB
 
 M/S Proc. and Phase R appear only while the strip is stereo. Phase L uses
 the same small toggle as 48V. 48V has the tooltip `Phantom power`. Autoset

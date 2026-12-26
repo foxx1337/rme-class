@@ -7,11 +7,7 @@ use gpui_kit::component::ActiveTheme;
 use gpui_kit::component::Sizable as _;
 use gpui_kit::*;
 
-use crate::db::VolumeScale;
-use crate::fader::{VolumeFader, VolumeFaderEvent};
-
 const BOX_WIDTH: Pixels = px(60.);
-const GAIN_FADER_HEIGHT: Pixels = px(72.);
 const SLIDER_WIDTH: Pixels = px(120.);
 const LABEL_WIDTH: Pixels = px(88.);
 
@@ -27,7 +23,17 @@ struct ParamSpec {
     default: f32,
 }
 
-const DYNAMICS_PARAMS: [ParamSpec; 6] = [
+const DYNAMICS_PARAMS: [ParamSpec; 7] = [
+    ParamSpec {
+        id: "gain",
+        label: "Gain",
+        min: -30.0,
+        max: 30.0,
+        step: 0.1,
+        decimals: 1,
+        unit_db: true,
+        default: 0.0,
+    },
     ParamSpec {
         id: "attack",
         label: "Attack",
@@ -135,8 +141,7 @@ pub struct DynamicsPanel {
     id: SharedString,
     dynamics: bool,
     autolevel: bool,
-    gain: Entity<VolumeFader>,
-    dynamics_params: [ParamControl; 6],
+    dynamics_params: [ParamControl; 7],
     autolevel_params: [ParamControl; 3],
     _subscriptions: Vec<Subscription>,
 }
@@ -144,30 +149,12 @@ pub struct DynamicsPanel {
 impl DynamicsPanel {
     pub fn new(id: impl Into<SharedString>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let id = id.into();
-        let gain = cx.new(|cx| {
-            VolumeFader::new(format!("{id}-gain"), "Gain", 0.0, window, cx)
-                .scale(gain_scale())
-                .height(GAIN_FADER_HEIGHT)
-                .box_below()
-                .input_width(BOX_WIDTH)
-                .marks(&[])
-                .disabled(true)
-        });
-        let mut subscriptions =
-            vec![
-                cx.subscribe(&gain, |this, _, event: &VolumeFaderEvent, cx| {
-                    if !this.dynamics {
-                        return;
-                    }
-                    let (VolumeFaderEvent::Change(_) | VolumeFaderEvent::Release(_)) = event;
-                    cx.notify();
-                }),
-            ];
+        let mut subscriptions = Vec::new();
 
         let dynamics_params = DYNAMICS_PARAMS.map(|spec| make_param(spec, window, cx));
         let autolevel_params = AUTOLEVEL_PARAMS.map(|spec| make_param(spec, window, cx));
 
-        for index in 0..6 {
+        for index in 0..7 {
             subscribe_param(
                 &dynamics_params[index],
                 index,
@@ -192,7 +179,6 @@ impl DynamicsPanel {
             id,
             dynamics: false,
             autolevel: false,
-            gain,
             dynamics_params,
             autolevel_params,
             _subscriptions: subscriptions,
@@ -201,8 +187,6 @@ impl DynamicsPanel {
 
     fn set_dynamics(&mut self, on: bool, cx: &mut Context<Self>) {
         self.dynamics = on;
-        self.gain
-            .update(cx, |fader, cx| fader.set_disabled(!on, cx));
         cx.notify();
     }
 
@@ -381,15 +365,6 @@ fn subscribe_param(
     ));
 }
 
-fn gain_scale() -> VolumeScale {
-    VolumeScale {
-        min_db: -30.0,
-        max_db: 30.0,
-        step_db: 0.1,
-        neg_inf_db: -100.0,
-    }
-}
-
 fn clamp_param(spec: ParamSpec, value: f32) -> f32 {
     let stepped = if spec.step > 0.0 {
         (value / spec.step).round() * spec.step
@@ -488,8 +463,7 @@ impl Render for DynamicsPanel {
                 })),
         );
 
-        body = body.child(self.gain.clone());
-        for index in 0..6 {
+        for index in 0..7 {
             body = body.child(param_row(
                 &id,
                 &self.dynamics_params[index],
@@ -533,16 +507,21 @@ mod tests {
 
     #[test]
     fn dynamics_ranges_clamp_and_step() {
-        let attack = DYNAMICS_PARAMS[0];
+        let gain = DYNAMICS_PARAMS[0];
+        assert!((clamp_param(gain, -40.0) + 30.0).abs() < 1e-5);
+        assert!((clamp_param(gain, 40.0) - 30.0).abs() < 1e-5);
+        assert_eq!(format_param(gain, -12.34), "-12.3");
+
+        let attack = DYNAMICS_PARAMS[1];
         assert_eq!(clamp_param(attack, -4.0), 0.0);
         assert_eq!(clamp_param(attack, 200.4), 200.0);
         assert_eq!(clamp_param(attack, 10.6), 11.0);
 
-        let release = DYNAMICS_PARAMS[1];
+        let release = DYNAMICS_PARAMS[2];
         assert_eq!(clamp_param(release, 50.0), 100.0);
         assert_eq!(clamp_param(release, 1200.0), 999.0);
 
-        let exp = DYNAMICS_PARAMS[4];
+        let exp = DYNAMICS_PARAMS[5];
         assert!((clamp_param(exp, -120.0) + 99.0).abs() < 1e-5);
         assert!((clamp_param(exp, 25.0) - 20.0).abs() < 1e-5);
         assert_eq!(format_param(exp, -12.34), "-12.3");
