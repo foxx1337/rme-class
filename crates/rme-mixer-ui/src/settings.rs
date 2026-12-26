@@ -22,8 +22,8 @@ const SETTINGS_BOX_WIDTH: Pixels = px(60.);
 const VOLUME_CAL_BOX_WIDTH: Pixels = px(52.);
 const CROSSFEED_MIN: i16 = 0;
 const CROSSFEED_MAX: i16 = 10;
-const CROSSFEED_BOX_WIDTH: Pixels = px(52.);
-const CROSSFEED_SLIDER_MIN_WIDTH: Pixels = px(80.);
+const CROSSFEED_BOX_WIDTH: Pixels = px(33.);
+const CROSSFEED_SLIDER_MIN_WIDTH: Pixels = px(76.);
 
 fn gain_scale(max_db: f32) -> VolumeScale {
     VolumeScale {
@@ -409,14 +409,14 @@ impl Render for SettingsPanel {
                     .id(SharedString::from(format!("{id}-xf-row")))
                     .flex()
                     .items_center()
-                    .gap_2()
+                    .gap_4()
                     .on_scroll(cx.listener(Self::on_crossfeed_wheel))
                     .child(
                         div()
                             .text_xs()
                             .whitespace_nowrap()
                             .text_color(theme.muted_foreground)
-                            .child("Crossfeed"),
+                            .child("xfeed"),
                     )
                     .child(
                         div()
