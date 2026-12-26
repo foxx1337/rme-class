@@ -249,12 +249,12 @@ impl Render for SettingsPanel {
         );
         if stereo {
             phase = phase.child(
-                Button::new(SharedString::from(format!("{id}-phase-r")))
+                Switch::new(SharedString::from(format!("{id}-phase-r")))
                     .small()
                     .label("Phase R")
-                    .selected(self.phase_r)
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.phase_r = !this.phase_r;
+                    .checked(self.phase_r)
+                    .on_change(cx.listener(|this, checked, _, cx| {
+                        this.phase_r = *checked;
                         cx.notify();
                     })),
             );
