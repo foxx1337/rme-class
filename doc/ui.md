@@ -20,10 +20,13 @@ cargo run -p rme-mixer-ui --bin mixer
 
 It opens the first Fireface UCX II, shows connection status in the chrome,
 and retries after disconnect. Input and playback faders write mix sends to
-the selected Submix. Output faders write output volume. Channel meters run
-while the mixer window is open. Dynamics and Auto Level meters are
-requested only while a D pop-out is open. UI-only choices persist in
-`$XDG_CONFIG_HOME/rme-mixer/ui.toml`, or `~/.config/rme-mixer/ui.toml`.
+the selected Submix. Output faders write output volume. While a
+`VolumeFader` is being dragged, a card snapshot does not overwrite that
+fader. The card value is applied after the drag ends. Typed values still
+update the fader. Channel meters run while the mixer window is open.
+Dynamics and Auto Level meters are requested only while a D pop-out is
+open. UI-only choices persist in `$XDG_CONFIG_HOME/rme-mixer/ui.toml`, or
+`~/.config/rme-mixer/ui.toml`.
 
 ## Fader range
 

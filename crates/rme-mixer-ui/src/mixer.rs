@@ -154,6 +154,12 @@ impl MixerApp {
         for row in &mut self.strips {
             let mut live = live_from_snapshot(row.row, row.pair, &snap, &self.config);
             let (left, right) = pair_names(row.row, row.pair, Some(&snap));
+            let current = row.strip.read(cx).live(cx);
+            let dragging = row.strip.read(cx).fader_dragging(cx);
+            if dragging {
+                live.left_db = current.left_db;
+                live.right_db = current.right_db;
+            }
             let mut controls = live.clone();
             controls.peak_l = row.last.peak_l;
             controls.peak_r = row.last.peak_r;
@@ -167,11 +173,7 @@ impl MixerApp {
                     strip.set_peaks(live.peak_l, live.peak_r, cx);
                 }
             });
-            if !controls_changed {
-                live.left_db = row.last.left_db;
-                live.right_db = row.last.right_db;
-            }
-            row.last = live;
+            row.last = row.strip.read(cx).live(cx);
         }
         self.applying = false;
         self.pending_apply = false;

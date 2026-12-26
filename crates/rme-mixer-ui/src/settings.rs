@@ -294,9 +294,26 @@ impl SettingsPanel {
         self.reflevel = values.reflevel;
         self.crossfeed = clamp_crossfeed(values.crossfeed);
         self.width = clamp_width(values.width);
-        self.gain_db = values.gain_db;
-        self.fx_db = values.fx_db;
-        self.volume_cal_db = values.volume_cal_db;
+        let gain_dragging = self
+            .gain
+            .as_ref()
+            .map(|gain| gain.read(cx).is_dragging())
+            .unwrap_or(false);
+        let fx_dragging = self.fx.read(cx).is_dragging();
+        let cal_dragging = self
+            .volume_cal
+            .as_ref()
+            .map(|cal| cal.read(cx).is_dragging())
+            .unwrap_or(false);
+        if !gain_dragging {
+            self.gain_db = values.gain_db;
+        }
+        if !fx_dragging {
+            self.fx_db = values.fx_db;
+        }
+        if !cal_dragging {
+            self.volume_cal_db = values.volume_cal_db;
+        }
         if let Some(gain) = &self.gain {
             gain.update(cx, |fader, cx| {
                 fader.set_value_db(values.gain_db, window, cx)

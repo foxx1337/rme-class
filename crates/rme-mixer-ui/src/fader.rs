@@ -175,7 +175,14 @@ impl VolumeFader {
         self.value_db
     }
 
+    pub fn is_dragging(&self) -> bool {
+        self.dragging
+    }
+
     pub fn set_value_db(&mut self, db: f32, window: &mut Window, cx: &mut Context<Self>) {
+        if self.dragging {
+            return;
+        }
         let db = self.scale.normalize(db);
         let same = self.scale.is_neg_inf(db) && self.scale.is_neg_inf(self.value_db)
             || db == self.value_db;

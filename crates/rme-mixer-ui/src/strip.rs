@@ -325,6 +325,10 @@ impl ChannelStrip {
             || self.right.popout == Some(PopoutKind::Dynamics)
     }
 
+    pub fn fader_dragging(&self, cx: &App) -> bool {
+        self.pair.read(cx).volume_dragging(cx)
+    }
+
     pub fn live(&self, cx: &App) -> StripLive {
         let volume = self.pair.read(cx).volume();
         let (peak_l, peak_r) = self.pair.read(cx).peaks();

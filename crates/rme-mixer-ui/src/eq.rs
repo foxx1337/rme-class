@@ -291,7 +291,9 @@ impl EqPanel {
         for band in 0..3 {
             self.band_type[band] = values.band_type[band].min(3);
             self.bands[band].kind = filter_type(band, self.band_type[band]);
-            self.bands[band].gain_db = values.gain_db[band];
+            if !self.gains[band].read(cx).is_dragging() {
+                self.bands[band].gain_db = values.gain_db[band];
+            }
             self.bands[band].freq = values.freq[band].clamp(20.0, 20000.0);
             self.bands[band].q = values.q[band].clamp(0.4, 9.9);
             self.gains[band].update(cx, |fader, cx| {
