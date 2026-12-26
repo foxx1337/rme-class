@@ -330,8 +330,9 @@ dB fields reuse `VolumeFader`:
 - Volume cal on Analog and Phones outputs: −6.00…+6.00 dB, step 0.01.
   The box sits under the slider and is 52 px wide so values such as
   `-6.00` fit. The fader marks only 0 dB.
-- Crossfeed on Analog and Phones outputs: 0…10, step 1. The control is a
-  label, horizontal slider, and 52 px input box.
+- xfeed on Analog and Phones outputs: 0…10, step 1. The control is a
+  label, horizontal slider, and 33 px input box. xfeed stays enabled on a
+  joined stereo output and is disabled when the pair is split to mono.
 - EQ band gain: −20…+20 dB
 
 M/S Proc. and Phase R appear only while the strip is stereo. A mono strip
@@ -347,15 +348,16 @@ the input gain`.
 | Input Analog | Reflevel +13/+19, Gain, Autoset, FX Send, M/S Proc., Phase L/R |
 | Input digital | FX Send, M/S Proc., Phase L/R |
 | Playback | FX Send, Phase L/R, M/S Proc. |
-| Output Analog | Reflevel +4/+13/+19, FX Return, Phase L/R, Crossfeed 0…10, Volume cal |
-| Output Phones | Reflevel Low/High, FX Return, Phase L/R, Crossfeed 0…10, Volume cal |
+| Output Analog | Reflevel +4/+13/+19, FX Return, Phase L/R, xfeed 0…10, Volume cal |
+| Output Phones | Reflevel Low/High, FX Return, Phase L/R, xfeed 0…10, Volume cal |
 | Output digital | FX Return, Phase L/R |
 
 Output Analog 1/2, Phones 7/8, and ADAT 1/2 sit on the same `ui-test` row
 after Playback Analog 1/2. Each output strip has mute, the output-volume
-fader, and Pan. Analog and Phones Settings also show Reflevel, Crossfeed,
-and Volume cal. Digital outputs have no Reflevel, Crossfeed, or Volume
-cal. Output strips have no submix combo.
+fader, and Pan. Analog and Phones Settings also show Reflevel, xfeed,
+and Volume cal. xfeed is enabled only while the output pair is stereo.
+Digital outputs have no Reflevel, xfeed, or Volume cal. Output strips
+have no submix combo.
 
 Low Cut lives in the EQ panel on Input and Output. It has enable, then
 one line with the label `Slope` next to a dropdown with 6/12/18/24 dB/o

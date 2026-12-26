@@ -7,6 +7,7 @@ use gpui_kit::component::slider::{Slider, SliderEvent, SliderState, SliderValue}
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::component::Sizable as _;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::db::VolumeScale;
@@ -160,6 +161,9 @@ impl SettingsPanel {
                 },
             ));
         }
+        if category.has_output_trim() {
+            subscriptions.push(cx.observe(&pair, |_, _, cx| cx.notify()));
+        }
 
         Self {
             id,
@@ -189,7 +193,14 @@ impl SettingsPanel {
         self.pair.read(cx).volume().stereo
     }
 
+    fn xfeed_enabled(&self, cx: &App) -> bool {
+        self.stereo(cx)
+    }
+
     fn set_crossfeed(&mut self, value: i16, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.xfeed_enabled(cx) {
+            return;
+        }
         let value = clamp_crossfeed(value);
         self.crossfeed = value;
         if let Some(slider) = &self.crossfeed_slider {
@@ -221,6 +232,9 @@ impl SettingsPanel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if !self.xfeed_enabled(cx) {
+            return;
+        }
         match event {
             InputEvent::Change | InputEvent::PressEnter { .. } | InputEvent::Blur => {
                 let Some(input) = &self.crossfeed_input else {
@@ -244,6 +258,9 @@ impl SettingsPanel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if !self.xfeed_enabled(cx) {
+            return;
+        }
         let delta = event.delta.pixel_delta(px(20.));
         let axis = if delta.y != px(0.) { delta.y } else { delta.x };
         if axis == px(0.) {
@@ -289,6 +306,7 @@ impl Render for SettingsPanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
         let stereo = self.stereo(cx);
+        let xfeed_enabled = stereo;
         let category = self.category;
         let id = self.id.clone();
         let ref_names = category.reflevel_names();
@@ -410,7 +428,10 @@ impl Render for SettingsPanel {
                     .flex()
                     .items_center()
                     .gap_4()
-                    .on_scroll(cx.listener(Self::on_crossfeed_wheel))
+                    .when(xfeed_enabled, |this| {
+                        this.on_scroll(cx.listener(Self::on_crossfeed_wheel))
+                    })
+                    .when(!xfeed_enabled, |this| this.opacity(0.55))
                     .child(
                         div()
                             .text_xs()
@@ -422,12 +443,12 @@ impl Render for SettingsPanel {
                         div()
                             .flex_1()
                             .min_w(CROSSFEED_SLIDER_MIN_WIDTH)
-                            .child(Slider::new(slider).w_full()),
+                            .child(Slider::new(slider).w_full().disabled(!xfeed_enabled)),
                     )
                     .child(
                         div()
                             .w(CROSSFEED_BOX_WIDTH)
-                            .child(Input::new(input).small()),
+                            .child(Input::new(input).small().disabled(!xfeed_enabled)),
                     ),
             );
         }
