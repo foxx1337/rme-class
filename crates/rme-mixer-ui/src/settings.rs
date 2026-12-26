@@ -2,7 +2,6 @@
 
 use gpui_kit::base::Selectable;
 use gpui_kit::component::button::Button;
-use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::component::Sizable as _;
@@ -239,7 +238,7 @@ impl Render for SettingsPanel {
         }
 
         let mut phase = div().flex().gap_1().items_center().child(
-            Checkbox::new(SharedString::from(format!("{id}-phase-l")))
+            Switch::new(SharedString::from(format!("{id}-phase-l")))
                 .small()
                 .label("Phase L")
                 .checked(self.phase_l)
