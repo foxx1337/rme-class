@@ -17,6 +17,7 @@ use crate::fader::TRACK_HIT_WIDTH;
 use crate::live::StripLive;
 use crate::meter::{LevelMeter, MeterPair};
 use crate::pair::{stereo_pair_name, VolumePair, VolumePairEvent, FADER_HEIGHT};
+use crate::scale::{scaled, scaled_px};
 use crate::settings::SettingsPanel;
 use crate::stereo::StereoVolume;
 
@@ -226,6 +227,7 @@ pub struct ChannelStrip {
     left: StripChrome,
     right: StripChrome,
     applying: bool,
+    ui_scale: f32,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -297,6 +299,7 @@ impl ChannelStrip {
             left,
             right,
             applying: false,
+            ui_scale: 1.0,
             _subscriptions: subscriptions,
         }
     }
@@ -304,6 +307,27 @@ impl ChannelStrip {
     fn emit_edited(&mut self, cx: &mut Context<Self>) {
         if !self.applying {
             cx.emit(ChannelStripEvent::Edited);
+        }
+        cx.notify();
+    }
+
+    pub fn set_ui_scale(&mut self, scale: f32, cx: &mut Context<Self>) {
+        self.ui_scale = scale;
+        self.pair
+            .update(cx, |pair, cx| pair.set_ui_scale(scale, cx));
+        for chrome in [&self.stereo, &self.left, &self.right] {
+            chrome
+                .settings
+                .update(cx, |panel, cx| panel.set_ui_scale(scale, cx));
+            if let Some(eq) = &chrome.eq {
+                eq.update(cx, |panel, cx| panel.set_ui_scale(scale, cx));
+            }
+            if let Some(dynamics) = &chrome.dynamics {
+                dynamics.update(cx, |panel, cx| panel.set_ui_scale(scale, cx));
+            }
+            if let Some(pan) = &chrome.pan {
+                pan.update(cx, |control, cx| control.set_ui_scale(scale, cx));
+            }
         }
         cx.notify();
     }
@@ -617,6 +641,7 @@ enum StripSide {
 impl ChannelStrip {
     fn render_strip(&mut self, side: StripSide, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
+        let scale = self.ui_scale;
         let category = self.category;
         let pair = self.pair.read(cx);
         let (peak_l, peak_r) = pair.peaks();
@@ -684,7 +709,7 @@ impl ChannelStrip {
                 Button::new(SharedString::from(format!("{card_id}-settings")))
                     .small()
                     .compact()
-                    .w(POPOUT_BUTTON_WIDTH)
+                    .w(scaled_px(POPOUT_BUTTON_WIDTH, scale))
                     .label("⚙")
                     .tooltip("Settings")
                     .selected(popout == Some(PopoutKind::Settings))
@@ -697,7 +722,7 @@ impl ChannelStrip {
                     Button::new(SharedString::from(format!("{card_id}-eq")))
                         .small()
                         .compact()
-                        .w(POPOUT_BUTTON_WIDTH)
+                        .w(scaled_px(POPOUT_BUTTON_WIDTH, scale))
                         .label("EQ")
                         .tooltip("Equalizer")
                         .selected(popout == Some(PopoutKind::Eq))
@@ -709,7 +734,7 @@ impl ChannelStrip {
                     Button::new(SharedString::from(format!("{card_id}-dyn")))
                         .small()
                         .compact()
-                        .w(POPOUT_BUTTON_WIDTH)
+                        .w(scaled_px(POPOUT_BUTTON_WIDTH, scale))
                         .label("D")
                         .tooltip("Dynamics")
                         .selected(popout == Some(PopoutKind::Dynamics))
@@ -723,10 +748,11 @@ impl ChannelStrip {
             StripSide::Stereo => (
                 true,
                 div()
-                    .w(METER_PAIR_WIDTH)
+                    .w(scaled_px(METER_PAIR_WIDTH, scale))
                     .child(
                         MeterPair::new(format!("{card_id}-meters"), peak_l, peak_r)
-                            .height(FADER_HEIGHT),
+                            .height(FADER_HEIGHT)
+                            .ui_scale(scale),
                     )
                     .into_any_element(),
                 linked_fader,
@@ -734,20 +760,28 @@ impl ChannelStrip {
             StripSide::Left => (
                 false,
                 div()
-                    .w(METER_PAIR_WIDTH)
+                    .w(scaled_px(METER_PAIR_WIDTH, scale))
                     .flex()
                     .justify_end()
-                    .child(LevelMeter::new(format!("{card_id}-meter"), peak_l).height(FADER_HEIGHT))
+                    .child(
+                        LevelMeter::new(format!("{card_id}-meter"), peak_l)
+                            .height(FADER_HEIGHT)
+                            .ui_scale(scale),
+                    )
                     .into_any_element(),
                 left_fader,
             ),
             StripSide::Right => (
                 false,
                 div()
-                    .w(METER_PAIR_WIDTH)
+                    .w(scaled_px(METER_PAIR_WIDTH, scale))
                     .flex()
                     .justify_end()
-                    .child(LevelMeter::new(format!("{card_id}-meter"), peak_r).height(FADER_HEIGHT))
+                    .child(
+                        LevelMeter::new(format!("{card_id}-meter"), peak_r)
+                            .height(FADER_HEIGHT)
+                            .ui_scale(scale),
+                    )
                     .into_any_element(),
                 right_fader,
             ),
@@ -775,7 +809,7 @@ impl ChannelStrip {
             } else if stereo_checked {
                 balance.into_any_element()
             } else {
-                div().h(BALANCE_SLOT).into_any_element()
+                div().h(scaled_px(BALANCE_SLOT, scale)).into_any_element()
             })
             .child(
                 div()
@@ -794,10 +828,10 @@ impl ChannelStrip {
             .flex_col()
             .gap_1()
             .p_2()
-            .w(STRIP_WIDTH)
-            .min_w(STRIP_WIDTH)
-            .max_w(STRIP_WIDTH)
-            .h(STRIP_HEIGHT)
+            .w(scaled_px(STRIP_WIDTH, scale))
+            .min_w(scaled_px(STRIP_WIDTH, scale))
+            .max_w(scaled_px(STRIP_WIDTH, scale))
+            .h(scaled_px(STRIP_HEIGHT, scale))
             .overflow_hidden()
             .rounded_md()
             .border_1()
@@ -862,7 +896,7 @@ impl ChannelStrip {
             .child(
                 div()
                     .id(SharedString::from(format!("{card_id}-box-wheel")))
-                    .w(VOLUME_BOX_WIDTH)
+                    .w(scaled_px(VOLUME_BOX_WIDTH, scale))
                     .on_scroll({
                         let fader = active_fader.clone();
                         move |event, window, cx| {
@@ -886,13 +920,13 @@ impl ChannelStrip {
                 .border_color(theme.border)
                 .bg(theme.background)
                 .min_w(if kind == PopoutKind::Eq {
-                    px(360.)
+                    scaled(360., scale)
                 } else if kind == PopoutKind::Dynamics {
-                    px(300.)
+                    scaled(300., scale)
                 } else {
-                    px(180.)
+                    scaled(180., scale)
                 })
-                .h(STRIP_HEIGHT)
+                .h(scaled_px(STRIP_HEIGHT, scale))
                 .overflow_y_scroll()
                 .when(
                     kind != PopoutKind::Eq && kind != PopoutKind::Dynamics,

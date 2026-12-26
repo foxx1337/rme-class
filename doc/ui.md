@@ -32,9 +32,14 @@ steps. Meter demand and `ui.toml` are
 not updated on every pointer move. Typed values and the value at drag end
 still reach the card. Channel meters run while the mixer window is open.
 Dynamics and Auto Level meters are requested only while a D pop-out is
-open. The Submix dropdown is 140 px wide. A Dark checkbox on the title row
+open. The Submix dropdown is 140 px wide at scale 1. A Dark checkbox on the title row
 switches the theme. UI-only choices persist in `$XDG_CONFIG_HOME/rme-mixer/ui.toml`, or
 `~/.config/rme-mixer/ui.toml`. The `dark` key restores the theme on launch.
+The mixer computes one scale from the window size:
+`min(width / 1600, height / 980)`. Scale 1 keeps today's layout. Pixel
+sizes are multiplied by that scale. Text follows the same scale through
+the window rem size. Rows still scroll if the scaled strips do not fit.
+`ui-test` uses the same control scale against its 1480×760 design window.
 
 ## Fader range
 
@@ -287,7 +292,7 @@ A joined stereo pair is one strip:
   that button bottom aligns with the slider.
 
 Submix destination is one global application setting, with a single
-control. The wired mixer dropdown is 140 px wide. Strips do not show a
+control. The wired mixer dropdown is 140 px wide at scale 1. Strips do not show a
 per-strip output label. Input and playback faders address that one
 selected output. Output faders set output volume.
 

@@ -8,6 +8,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::db::VolumeScale;
+use crate::scale::{scaled, scaled_px};
 
 const TRACK_WIDTH: f32 = 6.0;
 const THUMB_WIDTH: f32 = 20.0;
@@ -52,6 +53,7 @@ pub struct VolumeFader {
     value_db: f32,
     height: Pixels,
     input_width: Pixels,
+    ui_scale: f32,
     box_below: bool,
     hide_box: bool,
     disabled: bool,
@@ -85,6 +87,7 @@ impl VolumeFader {
             value_db,
             height: px(DEFAULT_HEIGHT),
             input_width: px(INPUT_WIDTH),
+            ui_scale: 1.0,
             box_below: false,
             hide_box: false,
             disabled: false,
@@ -112,6 +115,14 @@ impl VolumeFader {
     pub fn height(mut self, height: Pixels) -> Self {
         self.height = height;
         self
+    }
+
+    /// Window scale. Pixel constants stay the size at scale 1.
+    pub fn set_ui_scale(&mut self, scale: f32, cx: &mut Context<Self>) {
+        if (self.ui_scale - scale).abs() > f32::EPSILON {
+            self.ui_scale = scale;
+            cx.notify();
+        }
     }
 
     /// Width of the numeric box beside or below the slider.
@@ -465,20 +476,22 @@ impl Render for VolumeFader {
         let focus_ring = theme.ring.alpha(FOCUS_RING_OPACITY);
         let fraction = self.scale.fraction(self.value_db);
         let entity = cx.entity().clone();
-        let track_h = self.height;
-        let fill_h = px((f32::from(track_h) - THUMB_HEIGHT) * fraction + THUMB_HEIGHT / 2.0);
-        let thumb_bottom = px((f32::from(track_h) - THUMB_HEIGHT) * fraction);
+        let scale = self.ui_scale;
+        let track_h = scaled_px(self.height, scale);
+        let thumb_h = THUMB_HEIGHT * scale;
+        let fill_h = px((f32::from(track_h) - thumb_h) * fraction + thumb_h / 2.0);
+        let thumb_bottom = px((f32::from(track_h) - thumb_h) * fraction);
         let mark_bottoms: Vec<Pixels> = self
             .marks_db
             .iter()
-            .map(|db| px((f32::from(track_h) - 1.0) * self.scale.fraction(*db)))
+            .map(|db| px((f32::from(track_h) - scale) * self.scale.fraction(*db)))
             .collect();
 
         let track = div().id(SharedString::from(format!("{}-track", self.id)));
         let track = track
             .when(!self.disabled, |this| this.track_focus(&self.focus_handle))
             .relative()
-            .w(px(TRACK_HIT_WIDTH))
+            .w(scaled(TRACK_HIT_WIDTH, scale))
             .h(track_h)
             .when(!self.disabled, |this| {
                 this.cursor_pointer()
@@ -508,9 +521,9 @@ impl Render for VolumeFader {
             .child(
                 div()
                     .absolute()
-                    .left(px((TRACK_HIT_WIDTH - TRACK_WIDTH) / 2.0))
+                    .left(scaled((TRACK_HIT_WIDTH - TRACK_WIDTH) / 2.0, scale))
                     .top_0()
-                    .w(px(TRACK_WIDTH))
+                    .w(scaled(TRACK_WIDTH, scale))
                     .h_full()
                     .rounded_full()
                     .bg(theme.muted),
@@ -518,9 +531,9 @@ impl Render for VolumeFader {
             .child(
                 div()
                     .absolute()
-                    .left(px((TRACK_HIT_WIDTH - TRACK_WIDTH) / 2.0))
+                    .left(scaled((TRACK_HIT_WIDTH - TRACK_WIDTH) / 2.0, scale))
                     .bottom_0()
-                    .w(px(TRACK_WIDTH))
+                    .w(scaled(TRACK_WIDTH, scale))
                     .h(fill_h)
                     .rounded_full()
                     .bg(theme.blue),
@@ -528,19 +541,19 @@ impl Render for VolumeFader {
             .children(mark_bottoms.into_iter().map(|bottom| {
                 div()
                     .absolute()
-                    .left(px(1.0))
+                    .left(scaled(1.0, scale))
                     .bottom(bottom)
-                    .w(px(TRACK_HIT_WIDTH - 2.0))
-                    .h(px(1.0))
+                    .w(scaled(TRACK_HIT_WIDTH - 2.0, scale))
+                    .h(scaled(1.0, scale))
                     .bg(theme.ring)
             }))
             .when(focused, |this| {
                 this.child(
                     div()
                         .absolute()
-                        .left(px((TRACK_HIT_WIDTH - FOCUS_RING_WIDTH) / 2.0))
+                        .left(scaled((TRACK_HIT_WIDTH - FOCUS_RING_WIDTH) / 2.0, scale))
                         .top_0()
-                        .w(px(FOCUS_RING_WIDTH))
+                        .w(scaled(FOCUS_RING_WIDTH, scale))
                         .h_full()
                         .rounded_md()
                         .border_1()
@@ -550,10 +563,10 @@ impl Render for VolumeFader {
             .child(
                 div()
                     .absolute()
-                    .left(px((TRACK_HIT_WIDTH - THUMB_WIDTH) / 2.0))
+                    .left(scaled((TRACK_HIT_WIDTH - THUMB_WIDTH) / 2.0, scale))
                     .bottom(thumb_bottom)
-                    .w(px(THUMB_WIDTH))
-                    .h(px(THUMB_HEIGHT))
+                    .w(scaled(THUMB_WIDTH, scale))
+                    .h(scaled(THUMB_HEIGHT, scale))
                     .rounded_sm()
                     .bg(theme.background)
                     .border_1()
@@ -564,7 +577,7 @@ impl Render for VolumeFader {
                     }),
             );
         let input = div()
-            .w(self.input_width)
+            .w(scaled_px(self.input_width, scale))
             .child(Input::new(&self.input).small().disabled(self.disabled));
         let controls = if self.hide_box {
             div()

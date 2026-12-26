@@ -12,6 +12,7 @@ pub mod live;
 pub mod meter;
 pub mod mixer;
 pub mod pair;
+pub mod scale;
 pub mod settings;
 pub mod stereo;
 pub mod strip;
@@ -25,6 +26,10 @@ pub use fader::{VolumeFader, VolumeFaderEvent};
 pub use live::{DynamicsValues, EqValues, SettingsValues, StripLive};
 pub use meter::{clamp_peak, LevelMeter, MeterPair};
 pub use pair::{mixer_pair, stereo_pair_name, VolumePair, VolumePairEvent};
+pub use scale::{
+    scaled, scaled_px, window_scale, BASE_REM_PX, MIXER_DESIGN_HEIGHT, MIXER_DESIGN_WIDTH,
+    UI_TEST_DESIGN_HEIGHT, UI_TEST_DESIGN_WIDTH,
+};
 pub use settings::SettingsPanel;
 pub use stereo::{apply_balance_split, join_from_mono, ChannelSide, StereoVolume};
 pub use strip::{ChannelStrip, ChannelStripEvent, PopoutKind, StripCategory};

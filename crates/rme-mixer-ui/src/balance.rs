@@ -5,6 +5,8 @@ use gpui_kit::component::ActiveTheme;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
+use crate::scale::scaled;
+
 const TRACK_WIDTH: f32 = 89.0;
 const TRACK_HEIGHT: f32 = 4.0;
 const THUMB_SIZE: f32 = 8.0;
@@ -31,6 +33,7 @@ pub struct BalanceControl {
     label: SharedString,
     value: i16,
     dragging: bool,
+    ui_scale: f32,
     track_bounds: Option<Bounds<Pixels>>,
     focus_handle: FocusHandle,
 }
@@ -44,6 +47,7 @@ impl BalanceControl {
             label: "Balance".into(),
             value: clamp_balance(value),
             dragging: false,
+            ui_scale: 1.0,
             track_bounds: None,
             focus_handle: cx.focus_handle().tab_stop(true),
         }
@@ -61,6 +65,13 @@ impl BalanceControl {
 
     pub fn is_dragging(&self) -> bool {
         self.dragging
+    }
+
+    pub fn set_ui_scale(&mut self, scale: f32, cx: &mut Context<Self>) {
+        if (self.ui_scale - scale).abs() > f32::EPSILON {
+            self.ui_scale = scale;
+            cx.notify();
+        }
     }
 
     pub fn set_value(&mut self, value: i16, cx: &mut Context<Self>) {
@@ -153,7 +164,8 @@ impl Render for BalanceControl {
         let theme = cx.theme();
         let focused = self.focus_handle.is_focused(window);
         let frac = (self.value - BALANCE_MIN) as f32 / (BALANCE_MAX - BALANCE_MIN) as f32;
-        let thumb_left = px((TRACK_WIDTH - THUMB_SIZE) * frac);
+        let scale = self.ui_scale;
+        let thumb_left = scaled((TRACK_WIDTH - THUMB_SIZE) * frac, scale);
         let entity = cx.entity().clone();
         let readout = format_balance(self.value);
 
@@ -167,7 +179,7 @@ impl Render for BalanceControl {
             .child(
                 div()
                     .text_xs()
-                    .line_height(px(LABEL_LINE_HEIGHT))
+                    .line_height(scaled(LABEL_LINE_HEIGHT, scale))
                     .text_color(theme.muted_foreground)
                     .child(self.label.clone()),
             )
@@ -176,8 +188,8 @@ impl Render for BalanceControl {
                     .id(SharedString::from(format!("{}-track", self.id)))
                     .track_focus(&self.focus_handle)
                     .relative()
-                    .w(px(TRACK_WIDTH))
-                    .h(px(TRACK_HIT_HEIGHT))
+                    .w(scaled(TRACK_WIDTH, scale))
+                    .h(scaled(TRACK_HIT_HEIGHT, scale))
                     .cursor_pointer()
                     .when(focused, |this| {
                         this.rounded_md()
@@ -198,28 +210,28 @@ impl Render for BalanceControl {
                         div()
                             .absolute()
                             .left_0()
-                            .top(px((TRACK_HIT_HEIGHT - TRACK_HEIGHT) / 2.0))
+                            .top(scaled((TRACK_HIT_HEIGHT - TRACK_HEIGHT) / 2.0, scale))
                             .w_full()
-                            .h(px(TRACK_HEIGHT))
+                            .h(scaled(TRACK_HEIGHT, scale))
                             .rounded_full()
                             .bg(theme.muted),
                     )
                     .child(
                         div()
                             .absolute()
-                            .left(px(TRACK_WIDTH / 2.0))
-                            .top(px((TRACK_HIT_HEIGHT - THUMB_SIZE) / 2.0))
-                            .w(px(1.0))
-                            .h(px(THUMB_SIZE))
+                            .left(scaled(TRACK_WIDTH / 2.0, scale))
+                            .top(scaled((TRACK_HIT_HEIGHT - THUMB_SIZE) / 2.0, scale))
+                            .w(scaled(1.0, scale))
+                            .h(scaled(THUMB_SIZE, scale))
                             .bg(theme.muted_foreground),
                     )
                     .child(
                         div()
                             .absolute()
                             .left(thumb_left)
-                            .top(px((TRACK_HIT_HEIGHT - THUMB_SIZE) / 2.0))
-                            .w(px(THUMB_SIZE))
-                            .h(px(THUMB_SIZE))
+                            .top(scaled((TRACK_HIT_HEIGHT - THUMB_SIZE) / 2.0, scale))
+                            .w(scaled(THUMB_SIZE, scale))
+                            .h(scaled(THUMB_SIZE, scale))
                             .rounded_full()
                             .bg(theme.primary)
                             .border_1()
@@ -233,7 +245,7 @@ impl Render for BalanceControl {
             .child(
                 div()
                     .text_xs()
-                    .line_height(px(LABEL_LINE_HEIGHT))
+                    .line_height(scaled(LABEL_LINE_HEIGHT, scale))
                     .text_color(theme.foreground)
                     .child(readout),
             )

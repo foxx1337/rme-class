@@ -75,6 +75,7 @@ pub struct VolumePair {
     right: Entity<VolumeFader>,
     balance: Entity<BalanceControl>,
     chrome: bool,
+    ui_scale: f32,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -154,6 +155,7 @@ impl VolumePair {
             right,
             balance,
             chrome: true,
+            ui_scale: 1.0,
             _subscriptions: subscriptions,
         }
     }
@@ -191,6 +193,19 @@ impl VolumePair {
     pub fn set_peaks(&mut self, left_db: f32, right_db: f32, cx: &mut Context<Self>) {
         self.peak_l = left_db;
         self.peak_r = right_db;
+        cx.notify();
+    }
+
+    pub fn set_ui_scale(&mut self, scale: f32, cx: &mut Context<Self>) {
+        self.ui_scale = scale;
+        self.linked
+            .update(cx, |fader, cx| fader.set_ui_scale(scale, cx));
+        self.left
+            .update(cx, |fader, cx| fader.set_ui_scale(scale, cx));
+        self.right
+            .update(cx, |fader, cx| fader.set_ui_scale(scale, cx));
+        self.balance
+            .update(cx, |balance, cx| balance.set_ui_scale(scale, cx));
         cx.notify();
     }
 
@@ -320,7 +335,7 @@ impl Render for VolumePair {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
         let stereo = self.volume.stereo;
-        let meter_h = FADER_HEIGHT;
+        let ui_scale = self.ui_scale;
 
         if stereo {
             let title = SharedString::from(stereo_pair_name(&self.left_name, &self.right_name));
@@ -340,7 +355,8 @@ impl Render for VolumePair {
                         .gap_1()
                         .child(
                             MeterPair::new(format!("{}-meters", self.id), self.peak_l, self.peak_r)
-                                .height(meter_h),
+                                .height(FADER_HEIGHT)
+                                .ui_scale(ui_scale),
                         )
                         .child(self.linked.clone()),
                 );
@@ -364,7 +380,8 @@ impl Render for VolumePair {
                         .gap_1()
                         .child(
                             LevelMeter::new(format!("{}-meter-l", self.id), self.peak_l)
-                                .height(meter_h),
+                                .height(FADER_HEIGHT)
+                                .ui_scale(ui_scale),
                         )
                         .child(self.left.clone()),
                 );
@@ -382,7 +399,8 @@ impl Render for VolumePair {
                         .gap_1()
                         .child(
                             LevelMeter::new(format!("{}-meter-r", self.id), self.peak_r)
-                                .height(meter_h),
+                                .height(FADER_HEIGHT)
+                                .ui_scale(ui_scale),
                         )
                         .child(self.right.clone()),
                 );

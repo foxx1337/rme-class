@@ -16,6 +16,7 @@ use crate::bind::{
 use crate::config::{load as load_config, save as save_config, MixerConfig};
 use crate::host::{HostEvent, SessionHost};
 use crate::live::StripLive;
+use crate::scale::{scaled_px, window_scale, BASE_REM_PX, MIXER_DESIGN_HEIGHT, MIXER_DESIGN_WIDTH};
 use crate::strip::{ChannelStrip, ChannelStripEvent};
 
 /// Fits the longest Submix label, `Phones 7/8`, plus the chevron.
@@ -256,6 +257,16 @@ impl Render for MixerApp {
         if self.pending_apply {
             self.apply_snapshot(window, cx);
         }
+        let scale = window_scale(
+            window.viewport_size(),
+            MIXER_DESIGN_WIDTH,
+            MIXER_DESIGN_HEIGHT,
+        );
+        window.set_rem_size(px(BASE_REM_PX * scale));
+        for row in &self.strips {
+            row.strip
+                .update(cx, |strip, cx| strip.set_ui_scale(scale, cx));
+        }
         let theme = cx.theme();
         div()
             .flex()
@@ -301,9 +312,11 @@ impl Render for MixerApp {
                     .gap_3()
                     .child(Label::new("Submix"))
                     .child(
-                        div()
-                            .w(SUBMIX_WIDTH)
-                            .child(Select::new(&self.submix).small().menu_width(SUBMIX_WIDTH)),
+                        div().w(scaled_px(SUBMIX_WIDTH, scale)).child(
+                            Select::new(&self.submix)
+                                .small()
+                                .menu_width(scaled_px(SUBMIX_WIDTH, scale)),
+                        ),
                     ),
             )
             .child(self.row_view("Input", RowKind::Input, theme.muted_foreground))

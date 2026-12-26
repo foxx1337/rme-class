@@ -5,6 +5,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::db::VolumeScale;
+use crate::scale::scaled;
 
 const METER_WIDTH: f32 = 8.0;
 const METER_GAP: f32 = 3.0;
@@ -18,6 +19,7 @@ pub struct LevelMeter {
     peak_db: f32,
     height: Pixels,
     scale: VolumeScale,
+    ui_scale: f32,
 }
 
 impl LevelMeter {
@@ -27,6 +29,7 @@ impl LevelMeter {
             peak_db,
             height: px(160.),
             scale: VolumeScale::mixer(),
+            ui_scale: 1.0,
         }
     }
 
@@ -34,12 +37,17 @@ impl LevelMeter {
         self.height = height;
         self
     }
+
+    pub fn ui_scale(mut self, scale: f32) -> Self {
+        self.ui_scale = scale;
+        self
+    }
 }
 
 impl RenderOnce for LevelMeter {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = cx.theme();
-        let height = f32::from(self.height);
+        let height = f32::from(self.height) * self.ui_scale;
         let peak = if self.scale.is_neg_inf(self.peak_db) {
             None
         } else {
@@ -49,8 +57,8 @@ impl RenderOnce for LevelMeter {
         div()
             .id(self.id)
             .relative()
-            .w(px(METER_WIDTH))
-            .h(self.height)
+            .w(scaled(METER_WIDTH, self.ui_scale))
+            .h(px(height))
             .rounded_sm()
             .bg(theme.muted)
             .when_some(peak, |this, peak| {
@@ -103,6 +111,7 @@ pub struct MeterPair {
     left_db: f32,
     right_db: f32,
     height: Pixels,
+    ui_scale: f32,
 }
 
 impl MeterPair {
@@ -112,11 +121,17 @@ impl MeterPair {
             left_db,
             right_db,
             height: px(160.),
+            ui_scale: 1.0,
         }
     }
 
     pub fn height(mut self, height: Pixels) -> Self {
         self.height = height;
+        self
+    }
+
+    pub fn ui_scale(mut self, scale: f32) -> Self {
+        self.ui_scale = scale;
         self
     }
 }
@@ -125,9 +140,17 @@ impl RenderOnce for MeterPair {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         div()
             .flex()
-            .gap(px(METER_GAP))
-            .child(LevelMeter::new(format!("{}-l", self.id), self.left_db).height(self.height))
-            .child(LevelMeter::new(format!("{}-r", self.id), self.right_db).height(self.height))
+            .gap(scaled(METER_GAP, self.ui_scale))
+            .child(
+                LevelMeter::new(format!("{}-l", self.id), self.left_db)
+                    .height(self.height)
+                    .ui_scale(self.ui_scale),
+            )
+            .child(
+                LevelMeter::new(format!("{}-r", self.id), self.right_db)
+                    .height(self.height)
+                    .ui_scale(self.ui_scale),
+            )
     }
 }
 

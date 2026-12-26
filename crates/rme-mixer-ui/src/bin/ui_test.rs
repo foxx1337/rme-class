@@ -7,7 +7,10 @@ use gpui_kit::component::radio::RadioGroup;
 use gpui_kit::component::select::{SearchableVec, Select, SelectEvent, SelectState};
 use gpui_kit::component::{ActiveTheme, IndexPath, Sizable as _, Theme, ThemeMode};
 use gpui_kit::*;
-use rme_mixer_ui::{ChannelStrip, ChannelStripEvent, StripCategory, VolumeScale};
+use rme_mixer_ui::{
+    window_scale, ChannelStrip, ChannelStripEvent, StripCategory, VolumeScale, BASE_REM_PX,
+    UI_TEST_DESIGN_HEIGHT, UI_TEST_DESIGN_WIDTH,
+};
 
 const SUBMIX_DESTINATIONS: &[&str] = &[
     "Analog 1/2",
@@ -255,7 +258,16 @@ fn bounce(base: f32, t: f32, phase: f32) -> f32 {
 }
 
 impl Render for UiTest {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let scale = window_scale(
+            window.viewport_size(),
+            UI_TEST_DESIGN_WIDTH,
+            UI_TEST_DESIGN_HEIGHT,
+        );
+        window.set_rem_size(px(BASE_REM_PX * scale));
+        for strip in &self.strips {
+            strip.update(cx, |strip, cx| strip.set_ui_scale(scale, cx));
+        }
         let theme = cx.theme();
         let scale = VolumeScale::mixer();
         let theme_index = if theme.is_dark() { 1 } else { 0 };

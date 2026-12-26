@@ -13,6 +13,7 @@ use gpui_kit::*;
 use crate::db::VolumeScale;
 use crate::fader::{VolumeFader, VolumeFaderEvent, INPUT_WIDTH, TRACK_HIT_WIDTH};
 use crate::live::EqValues;
+use crate::scale::{scaled, scaled_px};
 use crate::strip::StripCategory;
 
 const LOWCUT_SLOPES: [&str; 4] = ["6 dB/o", "12 dB/o", "18 dB/o", "24 dB/o"];
@@ -120,6 +121,7 @@ pub struct EqPanel {
     lowcut_freq: i16,
     lowcut_freq_input: Entity<InputState>,
     slope: Entity<SelectState<SearchableVec<&'static str>>>,
+    ui_scale: f32,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -262,6 +264,7 @@ impl EqPanel {
             lowcut_freq: 80,
             lowcut_freq_input,
             slope,
+            ui_scale: 1.0,
             _subscriptions: subscriptions,
         }
     }
@@ -281,6 +284,14 @@ impl EqPanel {
             lowcut_slope: self.lowcut_slope,
             lowcut_freq: self.lowcut_freq,
         }
+    }
+
+    pub fn set_ui_scale(&mut self, scale: f32, cx: &mut Context<Self>) {
+        self.ui_scale = scale;
+        for gain in &self.gains {
+            gain.update(cx, |fader, cx| fader.set_ui_scale(scale, cx));
+        }
+        cx.notify();
     }
 
     pub fn slider_dragging(&self, cx: &App) -> bool {
@@ -438,6 +449,7 @@ impl Render for EqPanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
         let id = self.id.clone();
+        let scale = self.ui_scale;
         let eq_on = self.eq;
         let lowcut_on = self.eq && self.lowcut;
         let bands = self.plot_bands();
@@ -513,7 +525,7 @@ impl Render for EqPanel {
                 },
             )
             .w_full()
-            .h(PLOT_HEIGHT),
+            .h(scaled_px(PLOT_HEIGHT, scale)),
         );
 
         body = body.child(
@@ -527,30 +539,38 @@ impl Render for EqPanel {
                 .child("10k"),
         );
 
-        let mut types = div().flex().gap_2().mt_1().child(div().w(EQ_LABEL_WIDTH));
+        let mut types = div()
+            .flex()
+            .gap_2()
+            .mt_1()
+            .child(div().w(scaled_px(EQ_LABEL_WIDTH, scale)));
         for band in 0..3 {
             let label = band_type_name(band, self.band_type[band]);
             types = types.child(
-                div().w(EQ_BAND_WIDTH).flex().justify_center().child(
-                    Button::new(SharedString::from(format!("{id}-type-{band}")))
-                        .small()
-                        .w_full()
-                        .label(label)
-                        .disabled(!eq_on)
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            if this.eq && band != 1 {
-                                this.band_type[band] = (this.band_type[band] + 1) % 4;
-                                cx.notify();
-                            }
-                        })),
-                ),
+                div()
+                    .w(scaled_px(EQ_BAND_WIDTH, scale))
+                    .flex()
+                    .justify_center()
+                    .child(
+                        Button::new(SharedString::from(format!("{id}-type-{band}")))
+                            .small()
+                            .w_full()
+                            .label(label)
+                            .disabled(!eq_on)
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                if this.eq && band != 1 {
+                                    this.band_type[band] = (this.band_type[band] + 1) % 4;
+                                    cx.notify();
+                                }
+                            })),
+                    ),
             );
         }
         body = body.child(types);
 
         let mut gains = div().flex().gap_2().items_end().child(
             div()
-                .w(EQ_LABEL_WIDTH)
+                .w(scaled_px(EQ_LABEL_WIDTH, scale))
                 .text_xs()
                 .text_color(theme.muted_foreground)
                 .child("Gain"),
@@ -558,7 +578,7 @@ impl Render for EqPanel {
         for gain in &self.gains {
             gains = gains.child(
                 div()
-                    .w(EQ_BAND_WIDTH)
+                    .w(scaled_px(EQ_BAND_WIDTH, scale))
                     .flex()
                     .justify_center()
                     .child(gain.clone()),
@@ -568,36 +588,44 @@ impl Render for EqPanel {
 
         let mut freqs = div().flex().gap_2().items_center().child(
             div()
-                .w(EQ_LABEL_WIDTH)
+                .w(scaled_px(EQ_LABEL_WIDTH, scale))
                 .text_xs()
                 .text_color(theme.muted_foreground)
                 .child("Freq"),
         );
         for freq in &self.freqs {
             freqs = freqs.child(
-                div().w(EQ_BAND_WIDTH).flex().justify_center().child(
-                    div()
-                        .w(EQ_FADER_WIDTH)
-                        .child(Input::new(freq).small().disabled(!eq_on)),
-                ),
+                div()
+                    .w(scaled_px(EQ_BAND_WIDTH, scale))
+                    .flex()
+                    .justify_center()
+                    .child(
+                        div()
+                            .w(scaled_px(EQ_FADER_WIDTH, scale))
+                            .child(Input::new(freq).small().disabled(!eq_on)),
+                    ),
             );
         }
         body = body.child(freqs);
 
         let mut qs = div().flex().gap_2().items_center().child(
             div()
-                .w(EQ_LABEL_WIDTH)
+                .w(scaled_px(EQ_LABEL_WIDTH, scale))
                 .text_xs()
                 .text_color(theme.muted_foreground)
                 .child("Q"),
         );
         for q in &self.qs {
             qs = qs.child(
-                div().w(EQ_BAND_WIDTH).flex().justify_center().child(
-                    div()
-                        .w(EQ_FADER_WIDTH)
-                        .child(Input::new(q).small().disabled(!eq_on)),
-                ),
+                div()
+                    .w(scaled_px(EQ_BAND_WIDTH, scale))
+                    .flex()
+                    .justify_center()
+                    .child(
+                        div()
+                            .w(scaled_px(EQ_FADER_WIDTH, scale))
+                            .child(Input::new(q).small().disabled(!eq_on)),
+                    ),
             );
         }
         body = body.child(qs);
@@ -630,7 +658,7 @@ impl Render for EqPanel {
                         )
                         .child(
                             div()
-                                .w(px(96.))
+                                .w(scaled(96., scale))
                                 .child(Select::new(&self.slope).small().disabled(!lowcut_on)),
                         )
                         .child(
@@ -640,7 +668,7 @@ impl Render for EqPanel {
                                 .child("Frequency"),
                         )
                         .child(
-                            div().w(px(72.)).child(
+                            div().w(scaled(72., scale)).child(
                                 Input::new(&self.lowcut_freq_input)
                                     .small()
                                     .disabled(!lowcut_on),

@@ -14,6 +14,7 @@ use crate::db::VolumeScale;
 use crate::fader::{VolumeFader, VolumeFaderEvent};
 use crate::live::SettingsValues;
 use crate::pair::VolumePair;
+use crate::scale::scaled_px;
 use crate::strip::StripCategory;
 
 /// Settings fader travel, fitted to the shorter strip.
@@ -79,6 +80,7 @@ pub struct SettingsPanel {
     reflevel_select: Option<Entity<SelectState<SearchableVec<&'static str>>>>,
     width_dragging: bool,
     crossfeed_dragging: bool,
+    ui_scale: f32,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -275,12 +277,26 @@ impl SettingsPanel {
             reflevel_select,
             width_dragging: false,
             crossfeed_dragging: false,
+            ui_scale: 1.0,
             _subscriptions: subscriptions,
         }
     }
 
     fn stereo(&self, cx: &App) -> bool {
         self.pair.read(cx).volume().stereo
+    }
+
+    pub fn set_ui_scale(&mut self, scale: f32, cx: &mut Context<Self>) {
+        self.ui_scale = scale;
+        if let Some(gain) = &self.gain {
+            gain.update(cx, |fader, cx| fader.set_ui_scale(scale, cx));
+        }
+        self.fx
+            .update(cx, |fader, cx| fader.set_ui_scale(scale, cx));
+        if let Some(cal) = &self.volume_cal {
+            cal.update(cx, |fader, cx| fader.set_ui_scale(scale, cx));
+        }
+        cx.notify();
     }
 
     pub fn slider_dragging(&self, cx: &App) -> bool {
@@ -601,6 +617,7 @@ impl Render for SettingsPanel {
         let width_enabled = stereo;
         let category = self.category;
         let id = self.id.clone();
+        let scale = self.ui_scale;
 
         let mut body = div().flex().flex_col().gap_2();
 
@@ -643,7 +660,7 @@ impl Render for SettingsPanel {
                     )
                     .child(
                         div()
-                            .w(REFLEVEL_DROPDOWN_WIDTH)
+                            .w(scaled_px(REFLEVEL_DROPDOWN_WIDTH, scale))
                             .child(Select::new(select).small()),
                     ),
             );
@@ -730,12 +747,12 @@ impl Render for SettingsPanel {
                     .child(
                         div()
                             .flex_1()
-                            .min_w(WIDTH_SLIDER_MIN_WIDTH)
+                            .min_w(scaled_px(WIDTH_SLIDER_MIN_WIDTH, scale))
                             .child(Slider::new(slider).w_full().disabled(!width_enabled)),
                     )
                     .child(
                         div()
-                            .w(WIDTH_BOX_WIDTH)
+                            .w(scaled_px(WIDTH_BOX_WIDTH, scale))
                             .child(Input::new(input).small().disabled(!width_enabled)),
                     ),
             );
@@ -762,12 +779,12 @@ impl Render for SettingsPanel {
                     .child(
                         div()
                             .flex_1()
-                            .min_w(CROSSFEED_SLIDER_MIN_WIDTH)
+                            .min_w(scaled_px(CROSSFEED_SLIDER_MIN_WIDTH, scale))
                             .child(Slider::new(slider).w_full().disabled(!xfeed_enabled)),
                     )
                     .child(
                         div()
-                            .w(CROSSFEED_BOX_WIDTH)
+                            .w(scaled_px(CROSSFEED_BOX_WIDTH, scale))
                             .child(Input::new(input).small().disabled(!xfeed_enabled)),
                     ),
             );

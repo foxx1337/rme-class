@@ -8,6 +8,7 @@ use gpui_kit::component::Sizable as _;
 use gpui_kit::*;
 
 use crate::live::DynamicsValues;
+use crate::scale::scaled_px;
 
 const BOX_WIDTH: Pixels = px(52.);
 const SLIDER_WIDTH: Pixels = px(120.);
@@ -158,6 +159,7 @@ pub struct DynamicsPanel {
     autolevel: bool,
     dynamics_params: [ParamControl; 7],
     autolevel_params: [ParamControl; 3],
+    ui_scale: f32,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -196,6 +198,7 @@ impl DynamicsPanel {
             autolevel: false,
             dynamics_params,
             autolevel_params,
+            ui_scale: 1.0,
             _subscriptions: subscriptions,
         }
     }
@@ -220,6 +223,11 @@ impl DynamicsPanel {
             headroom_db: self.autolevel_params[1].value,
             rise_time: self.autolevel_params[2].value,
         }
+    }
+
+    pub fn set_ui_scale(&mut self, scale: f32, cx: &mut Context<Self>) {
+        self.ui_scale = scale;
+        cx.notify();
     }
 
     pub fn slider_dragging(&self) -> bool {
@@ -513,6 +521,7 @@ fn param_row(
     index: usize,
     enabled: bool,
     theme: &gpui_kit::component::Theme,
+    scale: f32,
     cx: &mut Context<DynamicsPanel>,
 ) -> impl IntoElement {
     let label = if param.spec.unit_db {
@@ -537,7 +546,7 @@ fn param_row(
                     "{panel_id}-{}-label",
                     param.spec.id
                 )))
-                .w(LABEL_WIDTH)
+                .w(scaled_px(LABEL_WIDTH, scale))
                 .text_xs()
                 .whitespace_nowrap()
                 .text_color(theme.muted_foreground)
@@ -550,16 +559,16 @@ fn param_row(
             label_el
         })
         .child(
-            div().w(SLIDER_WIDTH).child(
+            div().w(scaled_px(SLIDER_WIDTH, scale)).child(
                 Slider::new(&param.slider)
-                    .w(SLIDER_WIDTH)
+                    .w(scaled_px(SLIDER_WIDTH, scale))
                     .disabled(!enabled),
             ),
         )
         .child(
             div()
-                .w(BOX_WIDTH)
-                .ml(BOX_GAP)
+                .w(scaled_px(BOX_WIDTH, scale))
+                .ml(scaled_px(BOX_GAP, scale))
                 .child(Input::new(&param.input).small().disabled(!enabled)),
         )
 }
@@ -568,6 +577,7 @@ impl Render for DynamicsPanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
         let id = self.id.clone();
+        let scale = self.ui_scale;
         let dynamics_on = self.dynamics;
         let autolevel_on = self.autolevel;
 
@@ -589,6 +599,7 @@ impl Render for DynamicsPanel {
                 index,
                 dynamics_on,
                 &theme,
+                scale,
                 cx,
             ));
         }
@@ -611,6 +622,7 @@ impl Render for DynamicsPanel {
                 index,
                 autolevel_on,
                 &theme,
+                scale,
                 cx,
             ));
         }
