@@ -7,9 +7,10 @@ use gpui_kit::component::ActiveTheme;
 use gpui_kit::component::Sizable as _;
 use gpui_kit::*;
 
-const BOX_WIDTH: Pixels = px(60.);
+const BOX_WIDTH: Pixels = px(52.);
 const SLIDER_WIDTH: Pixels = px(120.);
 const LABEL_WIDTH: Pixels = px(88.);
+const BOX_GAP: Pixels = px(8.);
 
 #[derive(Clone, Copy)]
 struct ParamSpec {
@@ -21,6 +22,7 @@ struct ParamSpec {
     decimals: usize,
     unit_db: bool,
     default: f32,
+    tooltip: Option<&'static str>,
 }
 
 const DYNAMICS_PARAMS: [ParamSpec; 7] = [
@@ -33,6 +35,7 @@ const DYNAMICS_PARAMS: [ParamSpec; 7] = [
         decimals: 1,
         unit_db: true,
         default: 0.0,
+        tooltip: None,
     },
     ParamSpec {
         id: "attack",
@@ -43,6 +46,7 @@ const DYNAMICS_PARAMS: [ParamSpec; 7] = [
         decimals: 0,
         unit_db: false,
         default: 0.0,
+        tooltip: None,
     },
     ParamSpec {
         id: "release",
@@ -53,16 +57,18 @@ const DYNAMICS_PARAMS: [ParamSpec; 7] = [
         decimals: 0,
         unit_db: false,
         default: 100.0,
+        tooltip: None,
     },
     ParamSpec {
         id: "comp-thres",
-        label: "Comp. Thres.",
+        label: "Comp. T.",
         min: -60.0,
         max: 0.0,
         step: 0.1,
         decimals: 1,
         unit_db: true,
         default: 0.0,
+        tooltip: Some("Comp. Thres. dB"),
     },
     ParamSpec {
         id: "comp-ratio",
@@ -73,6 +79,7 @@ const DYNAMICS_PARAMS: [ParamSpec; 7] = [
         decimals: 1,
         unit_db: false,
         default: 1.0,
+        tooltip: None,
     },
     ParamSpec {
         id: "exp-thres",
@@ -83,6 +90,7 @@ const DYNAMICS_PARAMS: [ParamSpec; 7] = [
         decimals: 1,
         unit_db: true,
         default: 0.0,
+        tooltip: None,
     },
     ParamSpec {
         id: "exp-ratio",
@@ -93,6 +101,7 @@ const DYNAMICS_PARAMS: [ParamSpec; 7] = [
         decimals: 1,
         unit_db: false,
         default: 1.0,
+        tooltip: None,
     },
 ];
 
@@ -106,6 +115,7 @@ const AUTOLEVEL_PARAMS: [ParamSpec; 3] = [
         decimals: 1,
         unit_db: true,
         default: 0.0,
+        tooltip: None,
     },
     ParamSpec {
         id: "headroom",
@@ -116,6 +126,7 @@ const AUTOLEVEL_PARAMS: [ParamSpec; 3] = [
         decimals: 1,
         unit_db: true,
         default: 3.0,
+        tooltip: None,
     },
     ParamSpec {
         id: "rise-time",
@@ -126,6 +137,7 @@ const AUTOLEVEL_PARAMS: [ParamSpec; 3] = [
         decimals: 1,
         unit_db: false,
         default: 1.0,
+        tooltip: None,
     },
 ];
 
@@ -427,21 +439,35 @@ fn param_row(
         .on_scroll(cx.listener(move |this, event, window, cx| {
             this.on_wheel(dynamics_section, index, event, window, cx);
         }))
-        .child(
-            div()
+        .child({
+            let mut label_el = div()
+                .id(SharedString::from(format!(
+                    "{panel_id}-{}-label",
+                    param.spec.id
+                )))
                 .w(LABEL_WIDTH)
                 .text_xs()
+                .whitespace_nowrap()
                 .text_color(theme.muted_foreground)
-                .child(label),
-        )
+                .child(label);
+            if let Some(tooltip) = param.spec.tooltip {
+                label_el = label_el.tooltip(move |window, cx| {
+                    gpui_kit::component::tooltip::Tooltip::new(tooltip).build(window, cx)
+                });
+            }
+            label_el
+        })
         .child(
-            div()
-                .w(SLIDER_WIDTH)
-                .child(Slider::new(&param.slider).disabled(!enabled)),
+            div().w(SLIDER_WIDTH).child(
+                Slider::new(&param.slider)
+                    .w(SLIDER_WIDTH)
+                    .disabled(!enabled),
+            ),
         )
         .child(
             div()
                 .w(BOX_WIDTH)
+                .ml(BOX_GAP)
                 .child(Input::new(&param.input).small().disabled(!enabled)),
         )
 }

@@ -278,15 +278,16 @@ plain input boxes. Playback has no EQ or D buttons.
 
 The D panel has two independent sections. Dynamics and Auto Level each
 use the same small toggle as 48V and EQ. Dynamics off disables Gain,
-Attack, Release, Comp. Thres., Comp. Ratio, Exp. Thres., and Exp. Ratio.
+Attack, Release, Comp. T., Comp. Ratio, Exp. Thres., and Exp. Ratio.
 Auto Level off disables Max Gain, Headroom, and Rise Time. Each toggle
 stays usable. Every Dynamics and Auto Level value is a label, horizontal
-slider, and 60 px box:
+slider, and 52 px box. The box sits a little to the right of the slider.
+Labels stay on one line. Comp. T. has the tooltip `Comp. Thres. dB`.
 
 - Gain: −30.0…+30.0 dB, step 0.1
 - Attack: 0…200, step 1
 - Release: 100…999, step 1
-- Comp. Thres.: −60.0…0.0 dB, step 0.1
+- Comp. T.: −60.0…0.0 dB, step 0.1
 - Comp. Ratio: 1.0…10.0, step 0.1
 - Exp. Thres.: −99.0…+20.0 dB, step 0.1
 - Exp. Ratio: 1.0…10.0, step 0.1
