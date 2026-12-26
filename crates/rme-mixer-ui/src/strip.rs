@@ -312,9 +312,6 @@ impl ChannelStrip {
     }
 
     pub fn set_ui_scale(&mut self, scale: f32, cx: &mut Context<Self>) {
-        if (self.ui_scale - scale).abs() <= f32::EPSILON {
-            return;
-        }
         self.ui_scale = scale;
         self.pair
             .update(cx, |pair, cx| pair.set_ui_scale(scale, cx));

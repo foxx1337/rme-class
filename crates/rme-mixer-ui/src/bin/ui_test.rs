@@ -115,7 +115,6 @@ struct UiTest {
     submix_name: SharedString,
     status: SharedString,
     tick: f32,
-    ui_scale: f32,
     _subscriptions: Vec<Subscription>,
     _meter_task: Task<()>,
 }
@@ -232,7 +231,6 @@ impl UiTest {
             submix_name: SUBMIX_DESTINATIONS[0].into(),
             status: "Click a strip to select it. M mute, S solo. Output strips show Pan. ⚙ opens Settings; EQ has the 3-band EQ, plot, and Low Cut; D has Dynamics and Auto Level.".into(),
             tick: 0.0,
-            ui_scale: 0.0,
             _subscriptions: subscriptions,
             _meter_task: meter_task,
         }
@@ -266,12 +264,9 @@ impl Render for UiTest {
             UI_TEST_DESIGN_WIDTH,
             UI_TEST_DESIGN_HEIGHT,
         );
-        if (self.ui_scale - scale).abs() > f32::EPSILON {
-            self.ui_scale = scale;
-            window.set_rem_size(px(BASE_REM_PX * scale));
-            for strip in &self.strips {
-                strip.update(cx, |strip, cx| strip.set_ui_scale(scale, cx));
-            }
+        window.set_rem_size(px(BASE_REM_PX * scale));
+        for strip in &self.strips {
+            strip.update(cx, |strip, cx| strip.set_ui_scale(scale, cx));
         }
         let theme = cx.theme();
         let scale = VolumeScale::mixer();
