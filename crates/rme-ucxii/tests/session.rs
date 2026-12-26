@@ -149,6 +149,21 @@ fn meter_demand_starts_and_stops_subid_2() {
 }
 
 #[test]
+fn set_output_volume_updates_snapshot_before_echo() {
+    let fake = FakeHandle::new();
+    fake.set_echo_writes(false);
+    let session = open_fake(fake.clone(), fast_opts()).expect("open fake");
+    session
+        .set(Control::OutputVolume, Target::Output(6), Value::Float(-6.0))
+        .unwrap();
+    let snap = session.snapshot();
+    let reg = ctl_to_reg(Control::OutputVolume, Target::Output(6)).unwrap();
+    assert_eq!(snap.raw(reg), Some(-60));
+    assert_eq!(snap.outputs[6].volume_db, -6.0);
+    session.close().unwrap();
+}
+
+#[test]
 fn set_gain_writes_hardware_and_echo_updates_model() {
     let fake = FakeHandle::new();
     let session = open_fake(fake.clone(), fast_opts()).expect("open fake");

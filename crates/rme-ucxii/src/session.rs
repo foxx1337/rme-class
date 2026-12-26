@@ -265,7 +265,8 @@ impl Session {
         rx
     }
 
-    /// Write a control. Hardware write; success is the later register echo.
+    /// Write a control. Hardware write; a later register echo still confirms it.
+    /// Output volume is also stored in the local snapshot as soon as the write is sent.
     pub fn set(&self, ctl: Control, target: Target, value: Value) -> Result<()> {
         let (tx, rx) = mpsc::channel();
         self.cmd
@@ -778,6 +779,14 @@ fn do_set(
     let reg = ctl_to_reg(ctl, target)?;
     write_reg(transport, reg, raw)?;
     pending.push((reg, Instant::now()));
+    // Mix writes already update the local matrix. Keep Output volume in the
+    // snapshot as soon as the write is sent so a stale meter snapshot cannot
+    // restore the previous fader value. A later card echo still confirms it.
+    if ctl == Control::OutputVolume {
+        let mut st = shared.state.lock().unwrap();
+        st.registers.insert(reg, raw as i16);
+        st.rebuild_ui();
+    }
     Ok(())
 }
 

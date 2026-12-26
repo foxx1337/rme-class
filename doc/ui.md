@@ -20,7 +20,10 @@ cargo run -p rme-mixer-ui --bin mixer
 
 It opens the first Fireface UCX II, shows connection status in the chrome,
 and retries after disconnect. Input and playback faders write mix sends to
-the selected Submix. Output faders write output volume. While a
+the selected Submix. Mix writes update the local mix model immediately.
+Output faders write output volume. Output volume writes update the local
+snapshot immediately, the same way mix writes do. A later card echo may
+still confirm the value. While a
 `VolumeFader` is being dragged, a card snapshot does not overwrite that
 fader. The card value is applied after the drag ends. During a drag the
 mixer keeps only the latest volume for that control and sends that value,

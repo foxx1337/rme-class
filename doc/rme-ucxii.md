@@ -39,6 +39,9 @@ UCX II, waits for the refresh dump to settle, and prints the typed snapshot.
   available.
 - Writes are fire-and-forget. Success is the later register echo, same as
   oscmix. A write with no echo after 500 ms emits `Event::StaleWrite`.
+  Mix writes update the local mix matrix as soon as they are sent. Output
+  volume writes update the local snapshot as soon as they are sent. A later
+  card echo may still confirm those values.
 - Channel peak/RMS meters are requested only while `MeterDemand.channel_meters`
   is set. Dynamics meters, autolevel meters, and DURec status are re-read by
   refresh only while those demand flags are set. The `0x3F00` serial heartbeat
