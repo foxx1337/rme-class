@@ -387,7 +387,7 @@ dB fields reuse `VolumeFader`:
   the source pair and the selected Submix are both stereo, and is disabled
   when the source is split to mono or the Submix is mono.
 - xfeed on Analog and Phones outputs: 0…10, step 1. The control is a
-  label, horizontal slider, and 33 px input box. xfeed stays enabled on a
+  label, horizontal slider, and 38 px input box. xfeed stays enabled on a
   joined stereo output and is disabled when the pair is split to mono.
 - EQ band gain: −20…+20 dB
 

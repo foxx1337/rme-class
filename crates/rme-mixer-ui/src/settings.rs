@@ -25,8 +25,9 @@ const SETTINGS_BOX_WIDTH: Pixels = px(60.);
 const VOLUME_CAL_BOX_WIDTH: Pixels = px(52.);
 const CROSSFEED_MIN: i16 = 0;
 const CROSSFEED_MAX: i16 = 10;
-const CROSSFEED_BOX_WIDTH: Pixels = px(33.);
-const CROSSFEED_SLIDER_MIN_WIDTH: Pixels = px(76.);
+/// Small Input padding leaves 15 px in a 33 px box, which clips `10`.
+const CROSSFEED_BOX_WIDTH: Pixels = px(38.);
+const CROSSFEED_SLIDER_MIN_WIDTH: Pixels = px(56.);
 /// Mix/stereo width from oscmix and `rme-ucxii`: −100 reversed … 100 full stereo.
 const WIDTH_MIN: i16 = -100;
 const WIDTH_MAX: i16 = 100;
@@ -795,6 +796,7 @@ impl Render for SettingsPanel {
                     .child(
                         div()
                             .w(scaled_px(CROSSFEED_BOX_WIDTH, scale))
+                            .flex_shrink_0()
                             .child(Input::new(input).small().disabled(!xfeed_enabled)),
                     ),
             );
