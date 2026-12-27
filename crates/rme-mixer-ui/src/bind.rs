@@ -7,6 +7,7 @@ use rme_ucxii::{
 
 use crate::config::{MixerConfig, SavedRouting, SavedSend};
 use crate::live::{DynamicsValues, EqValues, SettingsValues, StripLive};
+use crate::settings::clamp_crossfeed;
 use crate::strip::StripCategory;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -208,7 +209,7 @@ fn output_settings(
         phase_l: left.phase,
         phase_r: right.phase,
         reflevel: left.reflevel.unwrap_or(0).max(0) as usize,
-        crossfeed: left.crossfeed,
+        crossfeed: clamp_crossfeed(left.crossfeed),
         fx_db: left.fx_return_db,
         volume_cal_db: left.volume_cal_db,
         ..SettingsValues::default()
@@ -1514,6 +1515,49 @@ mod tests {
         after.settings_stereo.width = 10;
         let writes = writes_for_edit(RowKind::Input, 0, &before, &after, Some(&snap), &mut config);
         assert!(writes.is_empty());
+    }
+
+    #[test]
+    fn output_crossfeed_above_five_reads_as_five_without_a_write() {
+        let mut snap = UcxiiState::new();
+        snap.outputs[0].stereo = true;
+        snap.outputs[1].stereo = true;
+        snap.outputs[0].crossfeed = 10;
+        let mut config = MixerConfig::default();
+        let live = live_from_snapshot(RowKind::Output, 0, &snap, &config);
+        assert_eq!(live.settings_stereo.crossfeed, 5);
+        assert_eq!(live.settings_l.crossfeed, 5);
+        let writes = writes_for_edit(RowKind::Output, 0, &live, &live, Some(&snap), &mut config);
+        assert!(writes.is_empty());
+        assert_eq!(snap.outputs[0].crossfeed, 10);
+    }
+
+    #[test]
+    fn output_crossfeed_edit_writes_the_left_channel() {
+        let mut snap = UcxiiState::new();
+        snap.outputs[0].stereo = true;
+        snap.outputs[1].stereo = true;
+        snap.outputs[0].crossfeed = 10;
+        let mut config = MixerConfig::default();
+        let before = live_from_snapshot(RowKind::Output, 0, &snap, &config);
+        let mut after = before.clone();
+        after.settings_stereo.crossfeed = 4;
+        let writes = writes_for_edit(
+            RowKind::Output,
+            0,
+            &before,
+            &after,
+            Some(&snap),
+            &mut config,
+        );
+        assert_eq!(
+            writes,
+            vec![WriteOp::Set {
+                ctl: Control::OutputCrossfeed,
+                target: Target::Output(0),
+                value: Value::Int(4),
+            }]
+        );
     }
 
     #[test]

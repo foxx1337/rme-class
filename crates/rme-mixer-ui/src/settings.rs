@@ -24,7 +24,8 @@ const SETTINGS_BOX_WIDTH: Pixels = px(60.);
 /// Volume cal uses 0.01 dB, so the box must fit values such as `-6.00`.
 const VOLUME_CAL_BOX_WIDTH: Pixels = px(52.);
 const CROSSFEED_MIN: i16 = 0;
-const CROSSFEED_MAX: i16 = 10;
+/// UCX II, oscmix, and TotalMix use 0=off and 1…5.
+const CROSSFEED_MAX: i16 = 5;
 /// Small Input padding leaves 15 px in a 33 px box, which clips `10`.
 const CROSSFEED_BOX_WIDTH: Pixels = px(38.);
 const CROSSFEED_SLIDER_MIN_WIDTH: Pixels = px(56.);
@@ -563,7 +564,7 @@ impl SettingsPanel {
     }
 }
 
-fn clamp_crossfeed(value: i16) -> i16 {
+pub(crate) fn clamp_crossfeed(value: i16) -> i16 {
     value.clamp(CROSSFEED_MIN, CROSSFEED_MAX)
 }
 
@@ -814,10 +815,12 @@ mod tests {
     fn crossfeed_clamps_to_existing_range() {
         assert_eq!(clamp_crossfeed(-3), 0);
         assert_eq!(clamp_crossfeed(0), 0);
-        assert_eq!(clamp_crossfeed(10), 10);
-        assert_eq!(clamp_crossfeed(14), 10);
-        assert_eq!(parse_crossfeed("7"), Some(7));
-        assert_eq!(parse_crossfeed(" 11 "), Some(10));
+        assert_eq!(clamp_crossfeed(5), 5);
+        assert_eq!(clamp_crossfeed(10), 5);
+        assert_eq!(clamp_crossfeed(14), 5);
+        assert_eq!(parse_crossfeed("4"), Some(4));
+        assert_eq!(parse_crossfeed("7"), Some(5));
+        assert_eq!(parse_crossfeed(" 11 "), Some(5));
         assert_eq!(parse_crossfeed(""), None);
     }
 

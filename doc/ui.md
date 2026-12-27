@@ -386,7 +386,7 @@ dB fields reuse `VolumeFader`:
   that stereo source into the selected Submix. It stays enabled only while
   the source pair and the selected Submix are both stereo, and is disabled
   when the source is split to mono or the Submix is mono.
-- xfeed on Analog and Phones outputs: 0…10, step 1. The control is a
+- xfeed on Analog and Phones outputs: 0…5, step 1. The control is a
   label, horizontal slider, and 38 px input box. xfeed stays enabled on a
   joined stereo output and is disabled when the pair is split to mono.
 - EQ band gain: −20…+20 dB
@@ -406,8 +406,8 @@ offers Low and High.
 | Input Analog | Reflevel +13/+19, Gain, Autoset, FX Send, Width −100…100, M/S Proc., Phase L/R |
 | Input digital | FX Send, Width −100…100, M/S Proc., Phase L/R |
 | Playback | FX Send, Width −100…100, Phase L/R, M/S Proc. |
-| Output Analog | Reflevel +4/+13/+19, FX Return, Phase L/R, xfeed 0…10, Volume cal |
-| Output Phones | Reflevel Low/High, FX Return, Phase L/R, xfeed 0…10, Volume cal |
+| Output Analog | Reflevel +4/+13/+19, FX Return, Phase L/R, xfeed 0…5, Volume cal |
+| Output Phones | Reflevel Low/High, FX Return, Phase L/R, xfeed 0…5, Volume cal |
 | Output digital | FX Return, Phase L/R |
 
 Output Analog 1/2, Phones 7/8, and ADAT 1/2 sit on the same `ui-test` row
