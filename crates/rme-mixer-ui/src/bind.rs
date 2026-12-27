@@ -1255,6 +1255,88 @@ mod tests {
     }
 
     #[test]
+    fn stereo_output_pan_writes_both_sides() {
+        let mut snap = UcxiiState::new();
+        snap.outputs[0].stereo = true;
+        snap.outputs[1].stereo = true;
+        let mut config = MixerConfig::default();
+        let before = live_from_snapshot(RowKind::Output, 0, &snap, &config);
+        let mut after = before.clone();
+        after.stereo = true;
+        after.pan_l = -40;
+        let writes = writes_for_edit(
+            RowKind::Output,
+            0,
+            &before,
+            &after,
+            Some(&snap),
+            &mut config,
+        );
+        assert_eq!(
+            writes,
+            vec![
+                WriteOp::Set {
+                    ctl: Control::OutputPan,
+                    target: Target::Output(0),
+                    value: Value::Int(-40),
+                },
+                WriteOp::Set {
+                    ctl: Control::OutputPan,
+                    target: Target::Output(1),
+                    value: Value::Int(-40),
+                },
+            ]
+        );
+
+        let fake = FakeHandle::new();
+        fake.set_echo_writes(false);
+        let session = open_fake(fake.clone(), fast_opts()).expect("open fake");
+        for write in &writes {
+            apply_write(&session, write).unwrap();
+        }
+        let snap = session.snapshot();
+        assert_eq!(snap.outputs[0].pan, -40);
+        assert_eq!(snap.outputs[1].pan, -40);
+        session.close().unwrap();
+    }
+
+    #[test]
+    fn mono_output_pan_writes_each_visible_side() {
+        let mut snap = UcxiiState::new();
+        snap.outputs[0].stereo = false;
+        snap.outputs[1].stereo = false;
+        let mut config = MixerConfig::default();
+        let before = live_from_snapshot(RowKind::Output, 0, &snap, &config);
+        let mut after = before.clone();
+        after.stereo = false;
+        after.pan_l = 25;
+        after.pan_r = -15;
+        let writes = writes_for_edit(
+            RowKind::Output,
+            0,
+            &before,
+            &after,
+            Some(&snap),
+            &mut config,
+        );
+        assert_eq!(
+            writes,
+            vec![
+                WriteOp::Set {
+                    ctl: Control::OutputPan,
+                    target: Target::Output(0),
+                    value: Value::Int(25),
+                },
+                WriteOp::Set {
+                    ctl: Control::OutputPan,
+                    target: Target::Output(1),
+                    value: Value::Int(-15),
+                },
+            ]
+        );
+    }
+
+    #[test]
     fn coalesce_keeps_latest_output_volume() {
         let mut pending = Vec::new();
         coalesce_writes(

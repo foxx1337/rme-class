@@ -486,13 +486,19 @@ impl ChannelStrip {
             left_db: volume.left_db(),
             right_db: volume.right_db(),
             balance: self.pair.read(cx).balance().read(cx).value(),
-            pan_l: self
-                .left
-                .pan
-                .as_ref()
-                .map(|pan| pan.read(cx).value())
-                .or_else(|| self.stereo.pan.as_ref().map(|pan| pan.read(cx).value()))
-                .unwrap_or(0),
+            pan_l: if volume.stereo {
+                self.stereo
+                    .pan
+                    .as_ref()
+                    .map(|pan| pan.read(cx).value())
+                    .unwrap_or(0)
+            } else {
+                self.left
+                    .pan
+                    .as_ref()
+                    .map(|pan| pan.read(cx).value())
+                    .unwrap_or(0)
+            },
             pan_r: self
                 .right
                 .pan

@@ -164,6 +164,29 @@ fn set_output_volume_updates_snapshot_before_echo() {
 }
 
 #[test]
+fn set_output_pan_updates_snapshot_before_echo() {
+    let fake = FakeHandle::new();
+    fake.set_echo_writes(false);
+    let session = open_fake(fake.clone(), fast_opts()).expect("open fake");
+    session
+        .set(Control::OutputPan, Target::Output(0), Value::Int(-40))
+        .unwrap();
+    session
+        .set(Control::OutputPan, Target::Output(1), Value::Int(-40))
+        .unwrap();
+    let snap = session.snapshot();
+    let left = ctl_to_reg(Control::OutputPan, Target::Output(0)).unwrap();
+    let right = ctl_to_reg(Control::OutputPan, Target::Output(1)).unwrap();
+    assert_eq!(left, 0x0501);
+    assert_eq!(right, 0x0541);
+    assert_eq!(snap.raw(left), Some(-40));
+    assert_eq!(snap.raw(right), Some(-40));
+    assert_eq!(snap.outputs[0].pan, -40);
+    assert_eq!(snap.outputs[1].pan, -40);
+    session.close().unwrap();
+}
+
+#[test]
 fn set_input_gain_updates_snapshot_before_echo() {
     let fake = FakeHandle::new();
     fake.set_echo_writes(false);
