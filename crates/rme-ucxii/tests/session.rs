@@ -179,6 +179,63 @@ fn set_input_gain_updates_snapshot_before_echo() {
 }
 
 #[test]
+fn set_input_dynamics_updates_snapshot_before_echo() {
+    let fake = FakeHandle::new();
+    fake.set_echo_writes(false);
+    let session = open_fake(fake.clone(), fast_opts()).expect("open fake");
+    session
+        .set(Control::Dynamics, Target::Input(0), Value::Bool(true))
+        .unwrap();
+    let snap = session.snapshot();
+    let reg = ctl_to_reg(Control::Dynamics, Target::Input(0)).unwrap();
+    assert_eq!(snap.raw(reg), Some(1));
+    assert!(snap.inputs[0].fx.dynamics);
+    session.close().unwrap();
+}
+
+#[test]
+fn set_input_toggles_and_reflevel_update_snapshot_before_echo() {
+    let fake = FakeHandle::new();
+    fake.set_echo_writes(false);
+    let session = open_fake(fake.clone(), fast_opts()).expect("open fake");
+
+    session
+        .set(Control::InputMute, Target::Input(0), Value::Bool(true))
+        .unwrap();
+    session
+        .set(Control::Input48v, Target::Input(0), Value::Bool(true))
+        .unwrap();
+    session
+        .set(Control::Eq, Target::Input(0), Value::Bool(true))
+        .unwrap();
+    session
+        .set(Control::Lowcut, Target::Input(0), Value::Bool(true))
+        .unwrap();
+    session
+        .set(Control::Autolevel, Target::Input(0), Value::Bool(true))
+        .unwrap();
+    session
+        .set(Control::InputReflevel, Target::Input(2), Value::Int(1))
+        .unwrap();
+    session
+        .set(Control::OutputMute, Target::Output(0), Value::Bool(true))
+        .unwrap();
+    session.set_stereo(false, 0, true).unwrap();
+
+    let snap = session.snapshot();
+    assert!(snap.inputs[0].mute);
+    assert_eq!(snap.inputs[0].phantom_48v, Some(true));
+    assert!(snap.inputs[0].fx.eq);
+    assert!(snap.inputs[0].fx.lowcut);
+    assert!(snap.inputs[0].fx.autolevel);
+    assert_eq!(snap.inputs[2].reflevel, Some(1));
+    assert!(snap.outputs[0].mute);
+    assert!(snap.inputs[0].stereo);
+    assert!(snap.inputs[1].stereo);
+    session.close().unwrap();
+}
+
+#[test]
 fn set_gain_writes_hardware_and_echo_updates_model() {
     let fake = FakeHandle::new();
     let session = open_fake(fake.clone(), fast_opts()).expect("open fake");

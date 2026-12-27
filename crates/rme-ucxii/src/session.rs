@@ -265,8 +265,8 @@ impl Session {
         rx
     }
 
-    /// Write a control. Hardware write; a later register echo still confirms it.
-    /// The local snapshot is updated as soon as the write is sent.
+    /// Write a control. The local snapshot is updated first, then the card.
+    /// A later register echo still confirms it.
     pub fn set(&self, ctl: Control, target: Target, value: Value) -> Result<()> {
         let (tx, rx) = mpsc::channel();
         self.cmd
@@ -752,14 +752,16 @@ fn do_set(
     if ctl == Control::InputMute {
         let raw = encode_ui_value(ctl, target, value)?;
         let reg = ctl_to_reg(ctl, target)?;
+        store_local_register(shared, reg, raw);
+        let src = match target {
+            Target::Input(i) => i as usize,
+            Target::Playback(i) => INPUTS + i as usize,
+            _ => return Err(Error::InvalidControl),
+        };
+        let mix_writes = mute_input_matrix_local(shared, src, raw != 0)?;
         write_reg(transport, reg, raw)?;
         pending.push((reg, Instant::now()));
-        store_local_register(shared, reg, raw);
-        if let Target::Input(i) = target {
-            mute_input_matrix(transport, shared, i as usize, raw != 0)?;
-        } else if let Target::Playback(i) = target {
-            mute_input_matrix(transport, shared, INPUTS + i as usize, raw != 0)?;
-        }
+        write_mute_matrix(transport, mix_writes)?;
         return Ok(());
     }
     if ctl == Control::InputStereo {
@@ -778,12 +780,12 @@ fn do_set(
     }
     let raw = encode_ui_value(ctl, target, value)?;
     let reg = ctl_to_reg(ctl, target)?;
+    // Mix writes already update the local matrix in do_set_mix. Every other
+    // control write stores the register first so a stale meter snapshot or
+    // card read cannot restore the previous value. The card write follows.
+    store_local_register(shared, reg, raw);
     write_reg(transport, reg, raw)?;
     pending.push((reg, Instant::now()));
-    // Mix writes already update the local matrix in do_set_mix. Every other
-    // control write stores the register now so a stale meter snapshot cannot
-    // restore the previous slider value. A later card echo still confirms it.
-    store_local_register(shared, reg, raw);
     Ok(())
 }
 
@@ -793,43 +795,48 @@ fn store_local_register(shared: &Shared, reg: u16, raw: u16) {
     st.rebuild_ui();
 }
 
-fn mute_input_matrix(
-    transport: &mut dyn MidiTransport,
+fn mute_input_matrix_local(
     shared: &Shared,
     mut src: usize,
     mute: bool,
-) -> Result<()> {
-    let writes = {
-        let mut st = shared.state.lock().unwrap();
-        if src >= SOURCES {
-            return Err(Error::InvalidIndex);
+) -> Result<Vec<(u8, u8, f32)>> {
+    let mut st = shared.state.lock().unwrap();
+    if src >= SOURCES {
+        return Err(Error::InvalidIndex);
+    }
+    if st.sources.stereo[src] && src & 1 == 1 {
+        src -= 1;
+    }
+    if st.sources.mute[src] == mute {
+        st.rebuild_ui();
+        return Ok(Vec::new());
+    }
+    st.sources.mute[src] = mute;
+    let stereo = st.sources.stereo[src];
+    if stereo && src + 1 < SOURCES {
+        st.sources.mute[src + 1] = mute;
+    }
+    let mut writes = Vec::new();
+    for out in 0..OUTPUTS {
+        let g0 = st.mix.cells[out][src];
+        if g0 > 0.0 {
+            writes.push((out as u8, src as u8, if mute { 0.0 } else { g0 }));
         }
-        if st.sources.stereo[src] && src & 1 == 1 {
-            src -= 1;
-        }
-        if st.sources.mute[src] == mute {
-            return Ok(());
-        }
-        st.sources.mute[src] = mute;
-        let stereo = st.sources.stereo[src];
         if stereo && src + 1 < SOURCES {
-            st.sources.mute[src + 1] = mute;
-        }
-        let mut writes = Vec::new();
-        for out in 0..OUTPUTS {
-            let g0 = st.mix.cells[out][src];
-            if g0 > 0.0 {
-                writes.push((out as u8, src as u8, if mute { 0.0 } else { g0 }));
-            }
-            if stereo && src + 1 < SOURCES {
-                let g1 = st.mix.cells[out][src + 1];
-                if g1 > 0.0 {
-                    writes.push((out as u8, (src + 1) as u8, if mute { 0.0 } else { g1 }));
-                }
+            let g1 = st.mix.cells[out][src + 1];
+            if g1 > 0.0 {
+                writes.push((out as u8, (src + 1) as u8, if mute { 0.0 } else { g1 }));
             }
         }
-        writes
-    };
+    }
+    st.rebuild_ui();
+    Ok(writes)
+}
+
+fn write_mute_matrix(
+    transport: &mut dyn MidiTransport,
+    writes: Vec<(u8, u8, f32)>,
+) -> Result<()> {
     for (out, s, level) in writes {
         let reg = mix_level_reg(out, s)?;
         write_reg(transport, reg, pack_mix_level(level))?;
@@ -885,6 +892,7 @@ fn do_set_mix(
                 db_pan.push((out as u8, (report_src + 1) as u8, send));
             }
         }
+        st.rebuild_ui();
         (w.levels, db_pan)
     };
 
@@ -917,16 +925,23 @@ fn do_set_stereo(
         if pair as usize + 1 >= OUTPUTS {
             return Err(Error::InvalidIndex);
         }
+        let mut regs = [0u16; 2];
         for i in 0..2 {
-            let reg = ctl_to_reg(Control::OutputStereo, Target::Output(pair + i))?;
+            regs[i] = ctl_to_reg(Control::OutputStereo, Target::Output(pair + i as u8))?;
+        }
+        {
+            let mut st = shared.state.lock().unwrap();
+            for reg in regs {
+                st.registers.insert(reg, stereo as i16);
+            }
+            st.mix.output_stereo[pair as usize] = stereo;
+            st.mix.output_stereo[pair as usize + 1] = stereo;
+            st.rebuild_ui();
+        }
+        for reg in regs {
             write_reg(transport, reg, stereo as u16)?;
             pending.push((reg, Instant::now()));
-            store_local_register(shared, reg, stereo as u16);
         }
-        let mut st = shared.state.lock().unwrap();
-        st.mix.output_stereo[pair as usize] = stereo;
-        st.mix.output_stereo[pair as usize + 1] = stereo;
-        st.rebuild_ui();
     } else {
         if pair as usize + 1 >= INPUTS {
             // playback pairs live at INPUTS+
@@ -940,16 +955,23 @@ fn do_set_stereo(
             st.rebuild_ui();
             return Ok(());
         }
+        let mut regs = [0u16; 2];
         for i in 0..2 {
-            let reg = ctl_to_reg(Control::InputStereo, Target::Input(pair + i))?;
+            regs[i] = ctl_to_reg(Control::InputStereo, Target::Input(pair + i as u8))?;
+        }
+        {
+            let mut st = shared.state.lock().unwrap();
+            for reg in regs {
+                st.registers.insert(reg, stereo as i16);
+            }
+            st.sources.stereo[pair as usize] = stereo;
+            st.sources.stereo[pair as usize + 1] = stereo;
+            st.rebuild_ui();
+        }
+        for reg in regs {
             write_reg(transport, reg, stereo as u16)?;
             pending.push((reg, Instant::now()));
-            store_local_register(shared, reg, stereo as u16);
         }
-        let mut st = shared.state.lock().unwrap();
-        st.sources.stereo[pair as usize] = stereo;
-        st.sources.stereo[pair as usize + 1] = stereo;
-        st.rebuild_ui();
     }
     Ok(())
 }
@@ -963,19 +985,25 @@ fn do_set_name(
 ) -> Result<()> {
     let base = ctl_to_reg(Control::Name, target)?;
     let words = pack_name(name);
+    {
+        let mut st = shared.state.lock().unwrap();
+        match target {
+            Target::Input(i) if (i as usize) < INPUTS => {
+                st.input_names[i as usize] = name.chars().take(11).collect()
+            }
+            Target::Output(i) if (i as usize) < OUTPUTS => {
+                st.output_names[i as usize] = name.chars().take(11).collect()
+            }
+            _ => return Err(Error::InvalidControl),
+        }
+        for (i, w) in words.iter().enumerate() {
+            st.registers.insert(base + i as u16, *w as i16);
+        }
+        st.rebuild_ui();
+    }
     for (i, w) in words.iter().enumerate() {
         write_reg(transport, base + i as u16, *w)?;
         pending.push((base + i as u16, Instant::now()));
-    }
-    let mut st = shared.state.lock().unwrap();
-    match target {
-        Target::Input(i) if (i as usize) < INPUTS => {
-            st.input_names[i as usize] = name.chars().take(11).collect()
-        }
-        Target::Output(i) if (i as usize) < OUTPUTS => {
-            st.output_names[i as usize] = name.chars().take(11).collect()
-        }
-        _ => return Err(Error::InvalidControl),
     }
     Ok(())
 }

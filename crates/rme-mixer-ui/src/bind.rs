@@ -1174,7 +1174,7 @@ pub fn submix_slot_for_output(output: u8) -> usize {
 #[cfg(test)]
 mod tests {
     use super::{
-        apply_saved_routing, capture_routing, coalesce_writes, live_from_snapshot,
+        apply_saved_routing, apply_write, capture_routing, coalesce_writes, live_from_snapshot,
         record_mix_writes, submix_labels, submix_output_index, submix_slot_for_output,
         writes_for_edit, RowKind, WriteOp,
     };
@@ -1297,6 +1297,42 @@ mod tests {
             reconnect: false,
             restore: Default::default(),
         }
+    }
+
+    #[test]
+    fn input_dynamics_toggle_writes_through_session_set() {
+        let snap = UcxiiState::new();
+        let mut config = MixerConfig::default();
+        let before = live_from_snapshot(RowKind::Input, 0, &snap, &config);
+        let mut after = before.clone();
+        after.dynamics_stereo.dynamics = true;
+        after.dynamics_l.dynamics = true;
+        after.dynamics_r.dynamics = true;
+        let writes = writes_for_edit(
+            RowKind::Input,
+            0,
+            &before,
+            &after,
+            Some(&snap),
+            &mut config,
+        );
+        assert!(writes.iter().any(|write| matches!(
+            write,
+            WriteOp::Set {
+                ctl: Control::Dynamics,
+                target: Target::Input(0),
+                value: Value::Bool(true),
+            }
+        )));
+
+        let fake = FakeHandle::new();
+        fake.set_echo_writes(false);
+        let session = open_fake(fake.clone(), fast_opts()).expect("open fake");
+        for write in &writes {
+            apply_write(&session, write).unwrap();
+        }
+        assert!(session.snapshot().inputs[0].fx.dynamics);
+        session.close().unwrap();
     }
 
     #[test]

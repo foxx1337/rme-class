@@ -47,8 +47,9 @@ prints the typed snapshot.
   available.
 - Writes are fire-and-forget. Success is the later register echo, same as
   oscmix. A write with no echo after 500 ms emits `Event::StaleWrite`.
-  Mix writes update the local mix matrix as soon as they are sent. Every
-  other control write updates the local snapshot as soon as it is sent. A
+  Mix writes update the local mix matrix before the card write. Every
+  other control write, including Dynamics, mute, stereo, EQ, 48V, and
+  reflevel, updates the local snapshot first and then writes the card. A
   later card echo may still confirm those values.
 - Channel peak/RMS meters are requested only while `MeterDemand.channel_meters`
   is set. Dynamics meters, autolevel meters, and DURec status are re-read by
