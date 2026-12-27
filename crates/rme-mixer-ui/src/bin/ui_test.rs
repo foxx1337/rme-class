@@ -18,6 +18,7 @@ const SUBMIX_DESTINATIONS: &[&str] = &[
     "Analog 5/6",
     "Phones 7/8",
     "SPDIF",
+    "AES",
     "ADAT 1/2",
     "ADAT 3/4",
     "ADAT 5/6",

@@ -11,7 +11,7 @@ use rme_ucxii::{MeterDemand, UcxiiState};
 
 use crate::bind::{
     category_for, live_from_snapshot, pair_names, submix_labels, submix_output_index,
-    writes_for_edit, RowKind,
+    submix_slot_for_output, writes_for_edit, RowKind,
 };
 use crate::config::{load as load_config, save as save_config, MixerConfig};
 use crate::host::{HostEvent, SessionHost};
@@ -76,7 +76,7 @@ impl MixerApp {
         }
 
         let labels = submix_labels();
-        let bus = (config.submix as usize / 2).min(labels.len().saturating_sub(1));
+        let bus = submix_slot_for_output(config.submix);
         let submix = cx.new(|cx| {
             SelectState::new(
                 SearchableVec::new(labels),

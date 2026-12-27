@@ -996,6 +996,7 @@ pub fn submix_labels() -> Vec<&'static str> {
         "Analog 5/6",
         "Phones 7/8",
         "SPDIF",
+        "AES",
         "ADAT 1/2",
         "ADAT 3/4",
         "ADAT 5/6",
@@ -1007,11 +1008,56 @@ pub fn submix_output_index(pair_or_bus: usize) -> u8 {
     (pair_or_bus * 2).min(OUTPUTS - 2) as u8
 }
 
+/// Dropdown slot for a stored hardware output index (even left channel of the pair).
+pub fn submix_slot_for_output(output: u8) -> usize {
+    let labels = submix_labels();
+    (output as usize / 2).min(labels.len().saturating_sub(1))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{coalesce_writes, live_from_snapshot, writes_for_edit, RowKind, WriteOp};
+    use super::{
+        coalesce_writes, live_from_snapshot, submix_labels, submix_output_index,
+        submix_slot_for_output, writes_for_edit, RowKind, WriteOp,
+    };
     use crate::config::MixerConfig;
-    use rme_ucxii::{Control, Target, UcxiiState, Value};
+    use rme_ucxii::{output_info, Control, Target, UcxiiState, Value};
+
+    #[test]
+    fn submix_labels_match_hardware_pairs() {
+        let labels = submix_labels();
+        assert_eq!(
+            labels,
+            [
+                "Analog 1/2",
+                "Analog 3/4",
+                "Analog 5/6",
+                "Phones 7/8",
+                "SPDIF",
+                "AES",
+                "ADAT 1/2",
+                "ADAT 3/4",
+                "ADAT 5/6",
+                "ADAT 7/8",
+            ]
+        );
+        assert_eq!(submix_output_index(3), 6);
+        assert_eq!(submix_output_index(4), 8);
+        assert_eq!(submix_output_index(5), 10);
+        assert_eq!(submix_output_index(6), 12);
+        assert_eq!(submix_output_index(9), 18);
+        assert_eq!(output_info(6).unwrap().name, "Phones 7");
+        assert_eq!(output_info(8).unwrap().name, "SPDIF L");
+        assert_eq!(output_info(10).unwrap().name, "AES L");
+        assert_eq!(output_info(12).unwrap().name, "ADAT 1");
+        assert_eq!(output_info(18).unwrap().name, "ADAT 7");
+        assert_eq!(labels[submix_slot_for_output(6)], "Phones 7/8");
+        assert_eq!(labels[submix_slot_for_output(8)], "SPDIF");
+        assert_eq!(labels[submix_slot_for_output(10)], "AES");
+        assert_eq!(labels[submix_slot_for_output(12)], "ADAT 1/2");
+        assert_eq!(labels[submix_slot_for_output(16)], "ADAT 5/6");
+        assert_eq!(labels[submix_slot_for_output(18)], "ADAT 7/8");
+    }
 
     #[test]
     fn input_live_uses_mix_send_and_mute() {
