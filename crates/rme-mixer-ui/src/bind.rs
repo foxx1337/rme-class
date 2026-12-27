@@ -2,6 +2,7 @@
 
 use rme_ucxii::{
     ChannelFx, Control, MixSend, MixSource, Session, Target, UcxiiState, Value, INPUTS, OUTPUTS,
+    SOURCES,
 };
 
 use crate::config::{MixerConfig, SavedRouting, SavedSend};
@@ -98,7 +99,14 @@ pub fn live_from_snapshot(
             live.balance = send_l.pan;
             live.peak_l = snap.input_meters[left].peak_db;
             live.peak_r = snap.input_meters[right].peak_db;
-            live.settings_stereo = input_settings(a, b, a.width);
+            let width = mix_width(
+                snap,
+                submix,
+                MixSource::Input(left as u8),
+                a.stereo,
+                a.width,
+            );
+            live.settings_stereo = input_settings(a, b, width);
             live.settings_l = input_settings(a, a, a.width);
             live.settings_r = input_settings(b, b, b.width);
             live.eq_stereo = eq_from_fx(&a.fx);
@@ -123,7 +131,15 @@ pub fn live_from_snapshot(
             live.balance = send_l.pan;
             live.peak_l = snap.playback_meters[left].peak_db;
             live.peak_r = snap.playback_meters[right].peak_db;
-            live.settings_stereo = playback_settings(a.width);
+            let stereo = config.playback_stereo[pair];
+            let width = mix_width(
+                snap,
+                submix,
+                MixSource::Playback(left as u8),
+                stereo,
+                a.width,
+            );
+            live.settings_stereo = playback_settings(width);
             live.settings_l = playback_settings(a.width);
             live.settings_r = playback_settings(b.width);
         }
@@ -142,9 +158,9 @@ pub fn live_from_snapshot(
             live.pan_r = b.pan;
             live.peak_l = snap.output_meters[left].peak_db;
             live.peak_r = snap.output_meters[right].peak_db;
-            live.settings_stereo = output_settings(a, b, config.output_width[left]);
-            live.settings_l = output_settings(a, a, config.output_width[left]);
-            live.settings_r = output_settings(b, b, config.output_width[right]);
+            live.settings_stereo = output_settings(a, b);
+            live.settings_l = output_settings(a, a);
+            live.settings_r = output_settings(b, b);
             live.eq_stereo = eq_from_fx(&a.fx);
             live.eq_l = eq_from_fx(&a.fx);
             live.eq_r = eq_from_fx(&b.fx);
@@ -187,17 +203,38 @@ fn playback_settings(width: i16) -> SettingsValues {
 fn output_settings(
     left: &rme_ucxii::OutputStrip,
     right: &rme_ucxii::OutputStrip,
-    width: i16,
 ) -> SettingsValues {
     SettingsValues {
         phase_l: left.phase,
         phase_r: right.phase,
         reflevel: left.reflevel.unwrap_or(0).max(0) as usize,
         crossfeed: left.crossfeed,
-        width,
         fx_db: left.fx_return_db,
         volume_cal_db: left.volume_cal_db,
         ..SettingsValues::default()
+    }
+}
+
+/// Width shown on a stereo Input or Playback strip for the selected Submix.
+/// Recovered from the mix cells when the send is audible; otherwise the source width.
+fn mix_width(snap: &UcxiiState, submix: u8, source: MixSource, stereo: bool, fallback: i16) -> i16 {
+    if !stereo {
+        return fallback;
+    }
+    let send = snap.mix_send(submix, source);
+    if send.db.is_finite() {
+        send.width
+    } else {
+        fallback
+    }
+}
+
+fn submix_is_stereo(snap: Option<&UcxiiState>, config: &MixerConfig) -> bool {
+    let out = config.submix.min((OUTPUTS - 1) as u8) as usize;
+    if let Some(snap) = snap {
+        snap.mix.output_stereo[out] || snap.outputs[out].stereo
+    } else {
+        config.output_stereo[out / 2]
     }
 }
 
@@ -293,6 +330,14 @@ pub fn writes_for_edit(
                 snap,
                 &mut writes,
             );
+            push_mix_width(
+                config.submix,
+                MixSource::Input(left),
+                before,
+                after,
+                submix_is_stereo(snap, config),
+                &mut writes,
+            );
             push_input_settings(left, right, before, after, &mut writes);
             push_fx(
                 Target::Input(left),
@@ -317,6 +362,14 @@ pub fn writes_for_edit(
                 before,
                 after,
                 snap,
+                &mut writes,
+            );
+            push_mix_width(
+                config.submix,
+                MixSource::Playback(left),
+                before,
+                after,
+                submix_is_stereo(snap, config),
                 &mut writes,
             );
         }
@@ -385,7 +438,7 @@ pub fn writes_for_edit(
                     ));
                 }
             }
-            push_output_settings(left, right, before, after, config, &mut writes);
+            push_output_settings(left, right, before, after, &mut writes);
             push_fx(
                 Target::Output(left),
                 Target::Output(right),
@@ -468,10 +521,10 @@ fn push_mix_faders(
 ) {
     let width_l = snap
         .map(|s| s.mix_send(output, left_src).width)
-        .unwrap_or(100);
+        .unwrap_or(after.settings_l.width);
     let width_r = snap
         .map(|s| s.mix_send(output, right_src).width)
-        .unwrap_or(100);
+        .unwrap_or(after.settings_r.width);
     if after.stereo {
         if before.left_db != after.left_db || before.balance != after.balance {
             writes.push(WriteOp::Mix {
@@ -480,7 +533,7 @@ fn push_mix_faders(
                 send: MixSend {
                     db: after.left_db,
                     pan: after.balance,
-                    width: width_l,
+                    width: after.settings_stereo.width,
                 },
             });
         }
@@ -508,6 +561,31 @@ fn push_mix_faders(
             });
         }
     }
+}
+
+fn push_mix_width(
+    output: u8,
+    source: MixSource,
+    before: &StripLive,
+    after: &StripLive,
+    submix_stereo: bool,
+    writes: &mut Vec<WriteOp>,
+) {
+    if !after.stereo || !submix_stereo {
+        return;
+    }
+    if before.settings_stereo.width == after.settings_stereo.width {
+        return;
+    }
+    writes.push(WriteOp::Mix {
+        output,
+        source,
+        send: MixSend {
+            db: after.left_db,
+            pan: after.balance,
+            width: after.settings_stereo.width,
+        },
+    });
 }
 
 fn push_input_settings(
@@ -623,7 +701,6 @@ fn push_output_settings(
     right: u8,
     before: &StripLive,
     after: &StripLive,
-    config: &mut MixerConfig,
     writes: &mut Vec<WriteOp>,
 ) {
     let (prev, next) = if after.stereo {
@@ -632,22 +709,15 @@ fn push_output_settings(
         (&before.settings_l, &after.settings_l)
     };
     write_output_settings(left, right, prev, next, after.stereo, writes);
-    if after.stereo {
-        config.output_width[left as usize] = next.width;
-        config.output_width[right as usize] = next.width;
-    } else {
-        config.output_width[left as usize] = after.settings_l.width;
-        if before.settings_r != after.settings_r {
-            write_output_settings(
-                right,
-                right,
-                &before.settings_r,
-                &after.settings_r,
-                false,
-                writes,
-            );
-            config.output_width[right as usize] = after.settings_r.width;
-        }
+    if !after.stereo && before.settings_r != after.settings_r {
+        write_output_settings(
+            right,
+            right,
+            &before.settings_r,
+            &after.settings_r,
+            false,
+            writes,
+        );
     }
 }
 
@@ -1130,6 +1200,58 @@ impl SavedSend {
     }
 }
 
+/// Apply mix writes to the local snapshot before the card write.
+pub fn apply_mix_writes_locally(snap: &mut UcxiiState, writes: &[WriteOp]) {
+    for write in writes {
+        let WriteOp::Mix {
+            output,
+            source,
+            send,
+        } = write
+        else {
+            continue;
+        };
+        apply_mix_write_locally(snap, *output, *source, *send);
+    }
+}
+
+fn apply_mix_write_locally(
+    snap: &mut UcxiiState,
+    output: u8,
+    source: MixSource,
+    mut send: MixSend,
+) {
+    if output as usize >= OUTPUTS {
+        return;
+    }
+    let src = source.index();
+    if src >= SOURCES {
+        return;
+    }
+    send.pan = send.pan.clamp(-100, 100);
+    send.width = send.width.clamp(-100, 100);
+    let mut out = output as usize;
+    let mut in_src = src;
+    if snap.mix.output_stereo[out] && out & 1 == 1 {
+        out -= 1;
+    }
+    if snap.sources.stereo[in_src] && in_src & 1 == 1 {
+        in_src -= 1;
+    }
+    snap.sources.width[in_src] = send.width;
+    if in_src + 1 < SOURCES {
+        snap.sources.width[in_src + 1] = send.width;
+    }
+    let level = rme_ucxii::mix::Level {
+        vol: rme_ucxii::mix::db_to_linear(send.db),
+        pan: send.pan,
+        width: send.width,
+    };
+    let flags = snap.sources.clone();
+    rme_ucxii::mix::set_level(&mut snap.mix, &flags, out, in_src, true, &level);
+    snap.rebuild_ui();
+}
+
 pub fn apply_write(session: &rme_ucxii::Session, op: &WriteOp) -> rme_ucxii::Result<()> {
     match op {
         WriteOp::Set { ctl, target, value } => session.set(*ctl, *target, value.clone()),
@@ -1174,9 +1296,9 @@ pub fn submix_slot_for_output(output: u8) -> usize {
 #[cfg(test)]
 mod tests {
     use super::{
-        apply_saved_routing, apply_write, capture_routing, coalesce_writes, live_from_snapshot,
-        record_mix_writes, submix_labels, submix_output_index, submix_slot_for_output,
-        writes_for_edit, RowKind, WriteOp,
+        apply_mix_writes_locally, apply_saved_routing, apply_write, capture_routing,
+        coalesce_writes, live_from_snapshot, record_mix_writes, submix_labels, submix_output_index,
+        submix_slot_for_output, writes_for_edit, RowKind, WriteOp,
     };
     use crate::config::{MixerConfig, SavedRouting, SavedSend};
     use rme_ucxii::map::mix_level_reg;
@@ -1231,6 +1353,187 @@ mod tests {
         let live = live_from_snapshot(RowKind::Input, 0, &snap, &MixerConfig::default());
         assert!(live.mute_l);
         assert!(live.stereo);
+    }
+
+    fn stereo_input_send(snap: &mut UcxiiState, width: i16) {
+        snap.inputs[0].stereo = true;
+        snap.inputs[1].stereo = true;
+        snap.sources.stereo[0] = true;
+        snap.sources.stereo[1] = true;
+        snap.mix.output_stereo[0] = true;
+        snap.mix.output_stereo[1] = true;
+        snap.outputs[0].stereo = true;
+        snap.outputs[1].stereo = true;
+        rme_ucxii::mix::set_level(
+            &mut snap.mix,
+            &snap.sources,
+            0,
+            0,
+            true,
+            &rme_ucxii::mix::Level {
+                vol: 1.0,
+                pan: 0,
+                width,
+            },
+        );
+        snap.sources.width[0] = width;
+        snap.sources.width[1] = width;
+        snap.rebuild_ui();
+    }
+
+    #[test]
+    fn input_width_edit_writes_mix_send() {
+        let mut snap = UcxiiState::new();
+        stereo_input_send(&mut snap, 100);
+        let mut config = MixerConfig::default();
+        let before = live_from_snapshot(RowKind::Input, 0, &snap, &config);
+        assert_eq!(before.settings_stereo.width, 100);
+        let mut after = before.clone();
+        after.settings_stereo.width = 40;
+        let writes = writes_for_edit(RowKind::Input, 0, &before, &after, Some(&snap), &mut config);
+        assert_eq!(
+            writes,
+            vec![WriteOp::Mix {
+                output: 0,
+                source: MixSource::Input(0),
+                send: rme_ucxii::MixSend {
+                    db: after.left_db,
+                    pan: after.balance,
+                    width: 40,
+                },
+            }]
+        );
+
+        apply_mix_writes_locally(&mut snap, &writes);
+        let live = live_from_snapshot(RowKind::Input, 0, &snap, &config);
+        assert_eq!(live.settings_stereo.width, 40);
+        let mut routing = SavedRouting::default();
+        record_mix_writes(&mut routing, Some(&snap), &writes);
+        let input = routing.input_sends().expect("input table");
+        assert_eq!(input[0][0].width, 40);
+
+        let fake = FakeHandle::new();
+        fake.set_echo_writes(false);
+        let session = open_fake(fake.clone(), fast_opts()).expect("open fake");
+        session.set_stereo(false, 0, true).expect("pair inputs");
+        session.set_stereo(true, 0, true).expect("pair outputs");
+        session
+            .set_mix(
+                0,
+                MixSource::Input(0),
+                rme_ucxii::MixSend {
+                    db: 0.0,
+                    pan: 0,
+                    width: 100,
+                },
+            )
+            .unwrap();
+        for write in &writes {
+            apply_write(&session, write).unwrap();
+        }
+        let send = session.snapshot().mix_send(0, MixSource::Input(0));
+        assert_eq!(send.width, 40);
+        session.close().unwrap();
+    }
+
+    #[test]
+    fn playback_width_edit_writes_mix_send() {
+        let mut snap = UcxiiState::new();
+        snap.mix.output_stereo[6] = true;
+        snap.mix.output_stereo[7] = true;
+        snap.outputs[6].stereo = true;
+        snap.outputs[7].stereo = true;
+        snap.sources.stereo[20] = true;
+        snap.sources.stereo[21] = true;
+        snap.playbacks[0].stereo = true;
+        rme_ucxii::mix::set_level(
+            &mut snap.mix,
+            &snap.sources,
+            6,
+            20,
+            true,
+            &rme_ucxii::mix::Level {
+                vol: 1.0,
+                pan: -10,
+                width: 100,
+            },
+        );
+        snap.rebuild_ui();
+        let mut config = MixerConfig::default();
+        config.submix = 6;
+        config.playback_stereo[0] = true;
+        let before = live_from_snapshot(RowKind::Playback, 0, &snap, &config);
+        let mut after = before.clone();
+        after.settings_stereo.width = -20;
+        let writes = writes_for_edit(
+            RowKind::Playback,
+            0,
+            &before,
+            &after,
+            Some(&snap),
+            &mut config,
+        );
+        assert_eq!(writes.len(), 1);
+        match &writes[0] {
+            WriteOp::Mix {
+                output,
+                source,
+                send,
+            } => {
+                assert_eq!(*output, 6);
+                assert_eq!(*source, MixSource::Playback(0));
+                assert_eq!(send.width, -20);
+                assert_eq!(send.pan, after.balance);
+                assert!((send.db - after.left_db).abs() < 0.05);
+            }
+            other => panic!("expected mix write, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn width_edit_skipped_when_source_or_submix_is_mono() {
+        let mut snap = UcxiiState::new();
+        stereo_input_send(&mut snap, 100);
+        let mut config = MixerConfig::default();
+        let before = live_from_snapshot(RowKind::Input, 0, &snap, &config);
+        let mut after = before.clone();
+        after.stereo = false;
+        after.settings_stereo.width = 10;
+        let writes = writes_for_edit(RowKind::Input, 0, &before, &after, Some(&snap), &mut config);
+        assert!(!writes
+            .iter()
+            .any(|write| matches!(write, WriteOp::Mix { send, .. } if send.width == 10)));
+
+        snap.mix.output_stereo[0] = false;
+        snap.mix.output_stereo[1] = false;
+        snap.outputs[0].stereo = false;
+        snap.outputs[1].stereo = false;
+        let before = live_from_snapshot(RowKind::Input, 0, &snap, &config);
+        let mut after = before.clone();
+        after.stereo = true;
+        after.settings_stereo.width = 10;
+        let writes = writes_for_edit(RowKind::Input, 0, &before, &after, Some(&snap), &mut config);
+        assert!(writes.is_empty());
+    }
+
+    #[test]
+    fn output_settings_width_is_not_written() {
+        let mut snap = UcxiiState::new();
+        snap.outputs[0].stereo = true;
+        snap.outputs[1].stereo = true;
+        let mut config = MixerConfig::default();
+        let before = live_from_snapshot(RowKind::Output, 0, &snap, &config);
+        let mut after = before.clone();
+        after.settings_stereo.width = 25;
+        let writes = writes_for_edit(
+            RowKind::Output,
+            0,
+            &before,
+            &after,
+            Some(&snap),
+            &mut config,
+        );
+        assert!(writes.is_empty());
     }
 
     #[test]
@@ -1390,14 +1693,7 @@ mod tests {
         after.dynamics_stereo.dynamics = true;
         after.dynamics_l.dynamics = true;
         after.dynamics_r.dynamics = true;
-        let writes = writes_for_edit(
-            RowKind::Input,
-            0,
-            &before,
-            &after,
-            Some(&snap),
-            &mut config,
-        );
+        let writes = writes_for_edit(RowKind::Input, 0, &before, &after, Some(&snap), &mut config);
         assert!(writes.iter().any(|write| matches!(
             write,
             WriteOp::Set {

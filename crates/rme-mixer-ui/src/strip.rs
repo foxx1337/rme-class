@@ -126,6 +126,11 @@ impl StripCategory {
         matches!(self, Self::OutputAnalog | Self::OutputPhones)
     }
 
+    /// Mix width on hardware inputs and playbacks. Outputs have no width.
+    pub fn has_mix_width(self) -> bool {
+        !self.is_output()
+    }
+
     pub fn for_input(index: usize) -> Self {
         match index {
             0 | 1 => Self::InputMicLine,
@@ -309,6 +314,14 @@ impl ChannelStrip {
             cx.emit(ChannelStripEvent::Edited);
         }
         cx.notify();
+    }
+
+    pub fn set_submix_stereo(&mut self, stereo: bool, cx: &mut Context<Self>) {
+        for chrome in [&self.stereo, &self.left, &self.right] {
+            chrome
+                .settings
+                .update(cx, |panel, cx| panel.set_submix_stereo(stereo, cx));
+        }
     }
 
     pub fn set_ui_scale(&mut self, scale: f32, cx: &mut Context<Self>) {
@@ -1031,6 +1044,9 @@ mod tests {
         assert!(StripCategory::OutputPhones.is_output());
         assert!(StripCategory::OutputDigital.is_output());
         assert!(!StripCategory::Playback.is_output());
+        assert!(StripCategory::InputMicLine.has_mix_width());
+        assert!(StripCategory::Playback.has_mix_width());
+        assert!(!StripCategory::OutputAnalog.has_mix_width());
         assert_eq!(
             StripCategory::OutputAnalog.reflevel_names(),
             &["+4", "+13", "+19"]

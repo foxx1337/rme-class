@@ -80,6 +80,8 @@ pub struct SettingsPanel {
     reflevel_select: Option<Entity<SelectState<SearchableVec<&'static str>>>>,
     width_dragging: bool,
     crossfeed_dragging: bool,
+    /// Selected Submix is a stereo pair. Mix width needs a stereo destination.
+    submix_stereo: bool,
     ui_scale: f32,
     _subscriptions: Vec<Subscription>,
 }
@@ -138,7 +140,7 @@ impl SettingsPanel {
         let crossfeed_input = category
             .has_output_trim()
             .then(|| cx.new(|cx| InputState::new(window, cx).default_value("0")));
-        let width_slider = category.is_output().then(|| {
+        let width_slider = category.has_mix_width().then(|| {
             cx.new(|_| {
                 SliderState::new()
                     .min(WIDTH_MIN as f32)
@@ -147,7 +149,7 @@ impl SettingsPanel {
                     .default_value(WIDTH_DEFAULT as f32)
             })
         });
-        let width_input = category.is_output().then(|| {
+        let width_input = category.has_mix_width().then(|| {
             cx.new(|cx| InputState::new(window, cx).default_value(WIDTH_DEFAULT.to_string()))
         });
         let ref_names = category.reflevel_names();
@@ -247,7 +249,7 @@ impl SettingsPanel {
                 }
             }));
         }
-        if category.is_output() {
+        if category.is_output() || category.has_mix_width() {
             subscriptions.push(cx.observe(&pair, |_, _, cx| cx.notify()));
         }
 
@@ -277,6 +279,7 @@ impl SettingsPanel {
             reflevel_select,
             width_dragging: false,
             crossfeed_dragging: false,
+            submix_stereo: true,
             ui_scale: 1.0,
             _subscriptions: subscriptions,
         }
@@ -284,6 +287,13 @@ impl SettingsPanel {
 
     fn stereo(&self, cx: &App) -> bool {
         self.pair.read(cx).volume().stereo
+    }
+
+    pub fn set_submix_stereo(&mut self, stereo: bool, cx: &mut Context<Self>) {
+        if self.submix_stereo != stereo {
+            self.submix_stereo = stereo;
+            cx.notify();
+        }
     }
 
     pub fn set_ui_scale(&mut self, scale: f32, cx: &mut Context<Self>) {
@@ -483,7 +493,7 @@ impl SettingsPanel {
     }
 
     fn width_enabled(&self, cx: &App) -> bool {
-        self.stereo(cx)
+        self.stereo(cx) && self.submix_stereo
     }
 
     fn set_width(&mut self, value: i16, window: &mut Window, cx: &mut Context<Self>) {
@@ -614,7 +624,7 @@ impl Render for SettingsPanel {
         let theme = cx.theme().clone();
         let stereo = self.stereo(cx);
         let xfeed_enabled = stereo;
-        let width_enabled = stereo;
+        let width_enabled = self.width_enabled(cx);
         let category = self.category;
         let id = self.id.clone();
         let scale = self.ui_scale;

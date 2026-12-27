@@ -381,10 +381,11 @@ dB fields reuse `VolumeFader`:
 - Volume cal on Analog and Phones outputs: −6.00…+6.00 dB, step 0.01.
   The box sits under the slider and is 52 px wide so values such as
   `-6.00` fit. The fader marks only 0 dB.
-- Width on Analog, Phones, and digital outputs: −100…100, step 1, default
-  100. The control is a label, horizontal slider, and 52 px input box.
-  Width stays enabled on a joined stereo output and is disabled when the
-  pair is split to mono.
+- Width on Input and Playback: −100…100, step 1, default 100. The control
+  is a label, horizontal slider, and 52 px input box. Width is mix width of
+  that stereo source into the selected Submix. It stays enabled only while
+  the source pair and the selected Submix are both stereo, and is disabled
+  when the source is split to mono or the Submix is mono.
 - xfeed on Analog and Phones outputs: 0…10, step 1. The control is a
   label, horizontal slider, and 33 px input box. xfeed stays enabled on a
   joined stereo output and is disabled when the pair is split to mono.
@@ -400,21 +401,22 @@ offers Low and High.
 
 | Category | Settings fields |
 | --- | --- |
-| Input Mic/Line | 48V, Gain, Autoset, FX Send, M/S Proc., Phase L/R |
-| Input Inst/Line | Instr. / hi-Z, Reflevel +13/+19, Gain, Autoset, FX Send, M/S Proc., Phase L/R |
-| Input Analog | Reflevel +13/+19, Gain, Autoset, FX Send, M/S Proc., Phase L/R |
-| Input digital | FX Send, M/S Proc., Phase L/R |
-| Playback | FX Send, Phase L/R, M/S Proc. |
-| Output Analog | Reflevel +4/+13/+19, FX Return, Phase L/R, Width −100…100, xfeed 0…10, Volume cal |
-| Output Phones | Reflevel Low/High, FX Return, Phase L/R, Width −100…100, xfeed 0…10, Volume cal |
-| Output digital | FX Return, Phase L/R, Width −100…100 |
+| Input Mic/Line | 48V, Gain, Autoset, FX Send, Width −100…100, M/S Proc., Phase L/R |
+| Input Inst/Line | Instr. / hi-Z, Reflevel +13/+19, Gain, Autoset, FX Send, Width −100…100, M/S Proc., Phase L/R |
+| Input Analog | Reflevel +13/+19, Gain, Autoset, FX Send, Width −100…100, M/S Proc., Phase L/R |
+| Input digital | FX Send, Width −100…100, M/S Proc., Phase L/R |
+| Playback | FX Send, Width −100…100, Phase L/R, M/S Proc. |
+| Output Analog | Reflevel +4/+13/+19, FX Return, Phase L/R, xfeed 0…10, Volume cal |
+| Output Phones | Reflevel Low/High, FX Return, Phase L/R, xfeed 0…10, Volume cal |
+| Output digital | FX Return, Phase L/R |
 
 Output Analog 1/2, Phones 7/8, and ADAT 1/2 sit on the same `ui-test` row
 after Playback Analog 1/2. Each output strip has mute, the output-volume
-fader, and Pan. Analog, Phones, and digital Settings show Width while
-the pair is stereo. Analog and Phones Settings also show the Reflevel
-dropdown, xfeed, and Volume cal. Width and xfeed are enabled only while
-the output pair is stereo. Digital outputs have no Reflevel, xfeed, or
+fader, and Pan. Input and Playback Settings show Width while the source
+pair is stereo. Analog and Phones Settings show the Reflevel dropdown,
+xfeed, and Volume cal. Width is enabled only while the source pair and
+the selected Submix are both stereo. xfeed is enabled only while the
+output pair is stereo. Digital outputs have no Reflevel, xfeed, or
 Volume cal.
 Output strips have no submix combo.
 

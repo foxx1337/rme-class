@@ -10,8 +10,9 @@ use gpui_kit::*;
 use rme_ucxii::{MeterDemand, UcxiiState};
 
 use crate::bind::{
-    capture_routing, category_for, live_from_snapshot, pair_names, record_mix_writes,
-    submix_labels, submix_output_index, submix_slot_for_output, writes_for_edit, RowKind, WriteOp,
+    apply_mix_writes_locally, capture_routing, category_for, live_from_snapshot, pair_names,
+    record_mix_writes, submix_labels, submix_output_index, submix_slot_for_output, writes_for_edit,
+    RowKind, WriteOp,
 };
 use crate::config::{load as load_config, save as save_config, MixerConfig};
 use crate::host::{HostEvent, SessionHost};
@@ -188,7 +189,14 @@ impl MixerApp {
             return;
         };
         self.applying = true;
+        let submix = self.config.submix.min(19) as usize;
+        let submix_stereo = snap.mix.output_stereo[submix] || snap.outputs[submix].stereo;
         for row in &mut self.strips {
+            if matches!(row.row, RowKind::Input | RowKind::Playback) {
+                row.strip.update(cx, |strip, cx| {
+                    strip.set_submix_stereo(submix_stereo, cx);
+                });
+            }
             let mut live = live_from_snapshot(row.row, row.pair, &snap, &self.config);
             if let Some((held, at)) = row.held.clone() {
                 if at.elapsed() < HOLD_LOCAL_EDIT && !live.same_controls(&held) {
@@ -255,6 +263,9 @@ impl MixerApp {
         );
         self.strips[index].held = Some((live.clone(), Instant::now()));
         self.strips[index].last = live;
+        if let Some(snap) = self.snapshot.as_mut() {
+            apply_mix_writes_locally(snap, &writes);
+        }
         if writes
             .iter()
             .any(|write| matches!(write, WriteOp::Mix { .. }))

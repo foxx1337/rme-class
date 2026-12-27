@@ -20,7 +20,6 @@ pub struct MixerConfig {
     pub playback_solo: [bool; 20],
     pub output_solo: [bool; 20],
     pub playback_mute: [bool; 20],
-    pub output_width: [i16; 20],
     /// Dark theme. Missing in older `ui.toml` files, which stay light.
     #[serde(default)]
     pub dark: bool,
@@ -102,7 +101,6 @@ impl Default for MixerConfig {
             playback_solo: [false; 20],
             output_solo: [false; 20],
             playback_mute: [false; 20],
-            output_width: [100; 20],
             dark: false,
             window_x: None,
             window_y: None,
@@ -171,7 +169,6 @@ mod tests {
         let mut config = MixerConfig::default();
         config.submix = 3;
         config.playback_stereo[1] = false;
-        config.output_width[6] = 40;
         config.dark = true;
         config.window_x = Some(40.0);
         config.window_y = Some(60.0);
@@ -180,6 +177,25 @@ mod tests {
         save_to(&path, &config).unwrap();
         let loaded = load_from(&path).unwrap();
         assert_eq!(loaded, config);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn old_output_width_key_is_ignored() {
+        let dir = std::env::temp_dir().join(format!(
+            "rme-mixer-config-output-width-{}",
+            std::process::id()
+        ));
+        let path = dir.join("ui.toml");
+        save_to(&path, &MixerConfig::default()).unwrap();
+        let mut text = std::fs::read_to_string(&path).unwrap();
+        text.push_str("\noutput_width = [100, 100, 100, 100, 100, 100, 40, 40, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100]\n");
+        std::fs::write(&path, text).unwrap();
+        let loaded = load_from(&path).unwrap();
+        assert_eq!(loaded, MixerConfig::default());
+        save_to(&path, &loaded).unwrap();
+        let rewritten = std::fs::read_to_string(&path).unwrap();
+        assert!(!rewritten.contains("output_width"));
         let _ = std::fs::remove_dir_all(dir);
     }
 
