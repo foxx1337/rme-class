@@ -282,7 +282,10 @@ Phones 7–8 reflevel names are `Low` / `High`. Analog outputs 1–6 use
    meter demand is on. Refresh dynamics, autolevel, or DURec blocks only
    while those demand flags are on.
 6. On I/O failure: close, mark disconnected, retry the same port, refresh,
-   restore meter demand.
+   restore meter demand. Retry opens a port only after discovery lists that
+   card again. A remembered `hw:X,Y,Z` name is not opened while the card is
+   absent. The mixer host turns this in-session retry off, drops the lost
+   session, and opens a new one after the card is present.
 
 `snapshot()` and `subscribe()` read the model. `set`, `set_mix`, `set_stereo`,
 `set_name`, `refresh`, `durec`, `loopback`, and `eqd_record` write hardware.

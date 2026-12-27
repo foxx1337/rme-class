@@ -276,6 +276,26 @@ fn disconnect_reconnect_refresh_and_restore_meter_demand() {
 }
 
 #[test]
+fn reconnect_disabled_leaves_session_down() {
+    let fake = FakeHandle::new();
+    let mut opts = fast_opts();
+    opts.reconnect = false;
+    let session = open_fake(fake.clone(), opts).expect("open fake");
+    fake.disconnect();
+    assert!(wait_until(
+        || session.snapshot().connection == ConnectionState::Disconnected
+            && !session.snapshot().connected,
+        800
+    ));
+    fake.reconnect();
+    std::thread::sleep(Duration::from_millis(150));
+    let snap = session.snapshot();
+    assert!(!snap.connected);
+    assert_eq!(snap.connection, ConnectionState::Disconnected);
+    session.close().unwrap();
+}
+
+#[test]
 fn dump_packet_applies_many_registers() {
     let fake = FakeHandle::new();
     let session = open_fake(fake.clone(), fast_opts()).expect("open fake");

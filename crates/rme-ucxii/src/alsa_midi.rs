@@ -198,24 +198,47 @@ impl MidiTransport for AlsaMidi {
     }
 }
 
+/// True when `found` is the same UCX II port as `id`, possibly at a new card index.
+pub fn same_port(found: &DeviceId, id: &DeviceId) -> bool {
+    found.subdevice == id.subdevice
+        && (found.hw_name == id.hw_name
+            || (found.serial.is_some() && found.serial == id.serial)
+            || (found.serial.is_none() && id.serial.is_none() && found.name == id.name))
+}
+
+/// Pick the live discovery entry for `id`. Absent cards are not opened by stale `hw:` name.
+pub fn find_present_device(list: Vec<DeviceId>, id: &DeviceId) -> Option<DeviceId> {
+    list.into_iter().find(|found| same_port(found, id))
+}
+
 /// Re-open the same port identity after unplug.
+///
+/// Discovery must list the card again. A remembered `hw:X,Y,Z` name is not opened
+/// while that card is gone, because ALSA then prints `Cannot get card index`.
 pub fn reopen(id: &DeviceId) -> Result<AlsaMidi> {
-    // Refresh hw name from current discovery in case card index changed.
-    if let Ok(list) = list_devices() {
-        if let Some(found) = list
-            .into_iter()
-            .find(|d| d.serial == id.serial && d.subdevice == 1 || d.hw_name == id.hw_name)
-        {
-            return AlsaMidi::open(&found);
-        }
-    }
-    AlsaMidi::open(id)
+    let list = list_devices()?;
+    let Some(found) = find_present_device(list, id) else {
+        return Err(Error::NoMatchingPort);
+    };
+    AlsaMidi::open(&found)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::is_idle_midi_read;
+    use super::{find_present_device, is_idle_midi_read};
+    use crate::transport::DeviceId;
     use std::io::{Error, ErrorKind};
+
+    fn port(card: i32, serial: Option<&str>, hw_name: &str) -> DeviceId {
+        DeviceId {
+            name: format!("Fireface UCX II ({})", serial.unwrap_or("unknown")),
+            serial: serial.map(str::to_string),
+            card,
+            device: 0,
+            subdevice: 1,
+            hw_name: hw_name.into(),
+        }
+    }
 
     #[test]
     fn alsa_negative_eagain_is_idle_not_disconnect() {
@@ -238,5 +261,21 @@ mod tests {
         assert!(!is_idle_midi_read(&Error::from_raw_os_error(5))); // EIO
         assert!(!is_idle_midi_read(&Error::from_raw_os_error(-19)));
         assert!(!is_idle_midi_read(&Error::from(ErrorKind::BrokenPipe)));
+    }
+
+    #[test]
+    fn absent_card_is_not_reopened_by_stale_hw_name() {
+        let remembered = port(3, Some("24215988"), "hw:3,0,1");
+        assert!(find_present_device(Vec::new(), &remembered).is_none());
+        let other = port(2, Some("webcam"), "hw:2,0,1");
+        assert!(find_present_device(vec![other], &remembered).is_none());
+    }
+
+    #[test]
+    fn present_card_is_found_after_index_change() {
+        let remembered = port(3, Some("24215988"), "hw:3,0,1");
+        let moved = port(4, Some("24215988"), "hw:4,0,1");
+        let found = find_present_device(vec![moved.clone()], &remembered).expect("serial match");
+        assert_eq!(found, moved);
     }
 }

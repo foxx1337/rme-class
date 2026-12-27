@@ -5,7 +5,10 @@ use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use rme_ucxii::{list_devices, open, ConnectionState, Event, MeterDemand, Session, UcxiiState};
+use rme_ucxii::{
+    list_devices, open_with_options, ConnectionState, Event, MeterDemand, Session, SessionOptions,
+    UcxiiState,
+};
 
 use crate::bind::{apply_saved_routing, apply_write, coalesce_writes, WriteOp};
 use crate::config::SavedRouting;
@@ -195,9 +198,14 @@ fn run_host(
                 }
             }
             let snap = live.snapshot();
-            if snap.connection == ConnectionState::Disconnected && !snap.connected {
+            if session_lost(&snap) {
+                // Drop the old model. The next loop opens a new session the
+                // same way process start does, including refresh and routing.
                 session = None;
                 subscription = None;
+                let _ = event_tx.send(HostEvent::Status(
+                    "Disconnected. Waiting for Fireface UCX II…".into(),
+                ));
                 continue;
             }
             if dirty || snap.meter_demand.channel_meters {
@@ -210,16 +218,44 @@ fn run_host(
     }
 }
 
+fn session_lost(snap: &UcxiiState) -> bool {
+    !snap.connected || snap.connection != ConnectionState::Connected
+}
+
 fn connect(demand: &MeterDemand) -> Result<Session, String> {
     let devices = list_devices().map_err(|err| format!("MIDI list failed: {err}"))?;
     let Some(id) = devices.into_iter().next() else {
         return Err("No Fireface UCX II MIDI port found".into());
     };
-    match open(id) {
+    // Host owns reconnect: drop this session on loss and open a new one later.
+    let mut opts = SessionOptions::default();
+    opts.reconnect = false;
+    match open_with_options(id, opts) {
         Ok(session) => {
             let _ = session.set_meter_demand(*demand);
             Ok(session)
         }
         Err(err) => Err(format!("{err}")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::session_lost;
+    use rme_ucxii::{ConnectionState, UcxiiState};
+
+    #[test]
+    fn lost_session_is_dropped_for_a_fresh_open() {
+        let mut snap = UcxiiState::new();
+        snap.connected = true;
+        snap.connection = ConnectionState::Connected;
+        assert!(!session_lost(&snap));
+
+        snap.connected = false;
+        snap.connection = ConnectionState::Disconnected;
+        assert!(session_lost(&snap));
+
+        snap.connection = ConnectionState::Reconnecting;
+        assert!(session_lost(&snap));
     }
 }

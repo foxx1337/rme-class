@@ -20,7 +20,10 @@ cargo run -p rme-class -- --mixer
 ```
 
 It opens the first Fireface UCX II, shows connection status in the chrome,
-and retries after disconnect. Input and playback faders write mix sends to
+and retries after disconnect. On disconnect the mixer drops that session.
+While the card is gone it waits until discovery lists the UCX II again,
+then opens a new session, refreshes, and writes saved routing, the same
+way process start does. Input and playback faders write mix sends to
 the selected Submix. Mix writes update the local mix model immediately.
 Output faders write output volume. Every control write updates the local
 snapshot immediately, the same way mix writes do. A later card echo may
@@ -38,10 +41,11 @@ switches the theme. UI-only choices persist in `$XDG_CONFIG_HOME/rme-mixer/ui.to
 Mix routing is stored beside those keys as `routing.input` and
 `routing.playback`. Playback sends are saved because the card does not
 report them. After a mix fader or balance edit, the mixer writes the
-owned sends into `ui.toml`. On the next start, after the session opens
-and the refresh dump settles, the application sends that saved routing
-to the card. If `ui.toml` has no `routing` table, the card mix is left
-as it is. Hardware-input mix can still be read from the card dump.
+owned sends into `ui.toml`. On the next start, and again after reconnect,
+after the session opens and the refresh dump settles, the application
+sends that saved routing to the card. If `ui.toml` has no `routing`
+table, the card mix is left as it is. Hardware-input mix can still be
+read from the card dump.
 The mixer computes one scale from the window size:
 `min(width / 1600, height / 1320)`. Scale 1 keeps the default layout.
 Pixel sizes are multiplied by that scale. Text follows the same scale
