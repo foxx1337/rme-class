@@ -27,7 +27,10 @@ struct RowStrip {
     pair: usize,
     strip: Entity<ChannelStrip>,
     last: StripLive,
+    held: Option<(StripLive, Instant)>,
 }
+
+const HOLD_LOCAL_EDIT: Duration = Duration::from_millis(500);
 
 pub struct MixerApp {
     strips: Vec<RowStrip>,
@@ -73,6 +76,7 @@ impl MixerApp {
                         stereo,
                         ..StripLive::default()
                     },
+                    held: None,
                 });
             }
         }
@@ -186,6 +190,17 @@ impl MixerApp {
         self.applying = true;
         for row in &mut self.strips {
             let mut live = live_from_snapshot(row.row, row.pair, &snap, &self.config);
+            if let Some((held, at)) = row.held.clone() {
+                if at.elapsed() < HOLD_LOCAL_EDIT && !live.same_controls(&held) {
+                    let peak_l = live.peak_l;
+                    let peak_r = live.peak_r;
+                    live = held;
+                    live.peak_l = peak_l;
+                    live.peak_r = peak_r;
+                } else {
+                    row.held = None;
+                }
+            }
             let (left, right) = pair_names(row.row, row.pair, Some(&snap));
             let current = row.strip.read(cx).live(cx);
             row.strip
@@ -238,6 +253,7 @@ impl MixerApp {
             self.snapshot.as_ref(),
             &mut self.config,
         );
+        self.strips[index].held = Some((live.clone(), Instant::now()));
         self.strips[index].last = live;
         if writes
             .iter()

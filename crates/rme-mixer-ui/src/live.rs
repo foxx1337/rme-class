@@ -153,3 +153,29 @@ impl Default for StripLive {
         }
     }
 }
+
+impl StripLive {
+    /// Compare strip controls while ignoring meter peaks.
+    pub fn same_controls(&self, other: &Self) -> bool {
+        let mut left = self.clone();
+        left.peak_l = other.peak_l;
+        left.peak_r = other.peak_r;
+        left == *other
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::StripLive;
+
+    #[test]
+    fn same_controls_ignores_peaks() {
+        let mut left = StripLive::default();
+        let mut right = StripLive::default();
+        left.peak_l = -12.0;
+        right.peak_r = -6.0;
+        assert!(left.same_controls(&right));
+        right.dynamics_stereo.dynamics = true;
+        assert!(!left.same_controls(&right));
+    }
+}

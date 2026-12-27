@@ -50,7 +50,9 @@ prints the typed snapshot.
   Mix writes update the local mix matrix before the card write. Every
   other control write, including Dynamics, mute, stereo, EQ, 48V, and
   reflevel, updates the local snapshot first and then writes the card. A
-  later card echo may still confirm those values.
+  later card echo may still confirm those values. Until that echo, or
+  500 ms, a disagreeing register read is ignored so a stale dump cannot
+  flip the local value back.
 - Channel peak/RMS meters are requested only while `MeterDemand.channel_meters`
   is set. Dynamics meters, autolevel meters, and DURec status are re-read by
   refresh only while those demand flags are set. The `0x3F00` serial heartbeat

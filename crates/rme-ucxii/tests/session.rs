@@ -194,6 +194,31 @@ fn set_input_dynamics_updates_snapshot_before_echo() {
 }
 
 #[test]
+fn stale_dynamics_read_does_not_clear_local_toggle() {
+    let fake = FakeHandle::new();
+    fake.set_echo_writes(false);
+    let session = open_fake(fake.clone(), fast_opts()).expect("open fake");
+    let reg = ctl_to_reg(Control::Dynamics, Target::Input(0)).unwrap();
+    session
+        .set(Control::Dynamics, Target::Input(0), Value::Bool(true))
+        .unwrap();
+    fake.inject_register(reg, 0);
+    std::thread::sleep(Duration::from_millis(40));
+    assert!(
+        session.snapshot().inputs[0].fx.dynamics,
+        "stale Dynamics read must not flip the local toggle back"
+    );
+    fake.inject_register(reg, 1);
+    assert!(wait_until(|| session.snapshot().inputs[0].fx.dynamics, 500));
+    fake.inject_register(reg, 0);
+    assert!(wait_until(
+        || !session.snapshot().inputs[0].fx.dynamics,
+        500
+    ));
+    session.close().unwrap();
+}
+
+#[test]
 fn set_input_toggles_and_reflevel_update_snapshot_before_echo() {
     let fake = FakeHandle::new();
     fake.set_echo_writes(false);

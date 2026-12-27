@@ -28,8 +28,10 @@ the selected Submix. Mix writes update the local mix model immediately.
 Output faders write output volume. Every control write, including
 Dynamics, buttons, dropdowns, and checkboxes, updates the local snapshot
 before the card write, the same way mix writes do. A later card echo may
-still confirm the value. While any slider is being dragged, a card
-snapshot does not overwrite that slider. The card value is applied after
+still confirm the value. Until the card agrees, a stale read does not
+restore the previous value, and the mixer keeps the value the user set.
+While any slider is being dragged, a card snapshot does not overwrite
+that slider. The card value is applied after
 the drag ends. During a drag the mixer keeps only the latest value for
 that control and sends that value, without waiting behind older drag
 steps. Meter demand and `ui.toml` are

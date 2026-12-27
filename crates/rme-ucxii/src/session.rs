@@ -409,7 +409,7 @@ fn io_loop(
     let mut last_block_poll = Instant::now() - opts.meter_interval;
     let mut demand = MeterDemand::default();
     let mut buf = [0u8; 1024];
-    let mut pending_writes: Vec<(u16, Instant)> = Vec::new();
+    let mut pending_writes: Vec<(u16, i16, Instant)> = Vec::new();
 
     loop {
         match rx.recv_timeout(Duration::from_millis(10)) {
@@ -457,7 +457,7 @@ fn io_loop(
         match transport.read_midi(&mut buf, Duration::from_millis(5)) {
             Ok(n) if n > 0 => {
                 for frame in assembler.push(&buf[..n]) {
-                    handle_frame(&shared, &frame);
+                    handle_frame(&shared, &frame, &mut pending_writes);
                 }
             }
             Ok(_) => {}
@@ -522,7 +522,7 @@ fn io_loop(
             last_block_poll = now;
         }
 
-        pending_writes.retain(|(reg, at)| {
+        pending_writes.retain(|(reg, _, at)| {
             if now.duration_since(*at) > Duration::from_millis(500) {
                 let seen = shared.state.lock().unwrap().raw(*reg).is_some();
                 if !seen {
@@ -615,7 +615,7 @@ fn handle_cmd(
     shared: &Shared,
     cmd: Cmd,
     demand: &mut MeterDemand,
-    pending: &mut Vec<(u16, Instant)>,
+    pending: &mut Vec<(u16, i16, Instant)>,
 ) -> Result<()> {
     if !transport.is_connected() {
         match cmd {
@@ -747,7 +747,7 @@ fn do_set(
     ctl: Control,
     target: Target,
     value: &Value,
-    pending: &mut Vec<(u16, Instant)>,
+    pending: &mut Vec<(u16, i16, Instant)>,
 ) -> Result<()> {
     if ctl == Control::InputMute {
         let raw = encode_ui_value(ctl, target, value)?;
@@ -760,8 +760,8 @@ fn do_set(
         };
         let mix_writes = mute_input_matrix_local(shared, src, raw != 0)?;
         write_reg(transport, reg, raw)?;
-        pending.push((reg, Instant::now()));
-        write_mute_matrix(transport, mix_writes)?;
+        note_pending(pending, reg, raw);
+        write_mute_matrix(transport, pending, mix_writes)?;
         return Ok(());
     }
     if ctl == Control::InputStereo {
@@ -785,7 +785,7 @@ fn do_set(
     // card read cannot restore the previous value. The card write follows.
     store_local_register(shared, reg, raw);
     write_reg(transport, reg, raw)?;
-    pending.push((reg, Instant::now()));
+    note_pending(pending, reg, raw);
     Ok(())
 }
 
@@ -835,11 +835,14 @@ fn mute_input_matrix_local(
 
 fn write_mute_matrix(
     transport: &mut dyn MidiTransport,
+    pending: &mut Vec<(u16, i16, Instant)>,
     writes: Vec<(u8, u8, f32)>,
 ) -> Result<()> {
     for (out, s, level) in writes {
         let reg = mix_level_reg(out, s)?;
-        write_reg(transport, reg, pack_mix_level(level))?;
+        let raw = pack_mix_level(level);
+        write_reg(transport, reg, raw)?;
+        note_pending(pending, reg, raw);
     }
     Ok(())
 }
@@ -850,7 +853,7 @@ fn do_set_mix(
     output: u8,
     source: MixSource,
     mut send: MixSend,
-    pending: &mut Vec<(u16, Instant)>,
+    pending: &mut Vec<(u16, i16, Instant)>,
 ) -> Result<()> {
     if output as usize >= OUTPUTS {
         return Err(Error::InvalidIndex);
@@ -898,16 +901,18 @@ fn do_set_mix(
 
     for (out, s, lin) in level_writes {
         let reg = mix_level_reg(out, s)?;
-        write_reg(transport, reg, pack_mix_level(lin))?;
-        pending.push((reg, Instant::now()));
+        let raw = pack_mix_level(lin);
+        write_reg(transport, reg, raw)?;
+        note_pending(pending, reg, raw);
     }
     for (out, inn, send) in db_pan {
         let reg = mix_reg(out, inn)?;
         let db = crate::convert::mix_db_to_hardware(send.db);
         write_reg(transport, reg, db)?;
+        note_pending(pending, reg, db);
         let pan = ((send.pan as u16) & 0x7fff) | 0x8000;
         write_reg(transport, reg, pan)?;
-        pending.push((reg, Instant::now()));
+        note_pending(pending, reg, pan);
     }
     Ok(())
 }
@@ -918,7 +923,7 @@ fn do_set_stereo(
     output_bus: bool,
     pair: u8,
     stereo: bool,
-    pending: &mut Vec<(u16, Instant)>,
+    pending: &mut Vec<(u16, i16, Instant)>,
 ) -> Result<()> {
     let pair = pair & !1;
     if output_bus {
@@ -940,7 +945,7 @@ fn do_set_stereo(
         }
         for reg in regs {
             write_reg(transport, reg, stereo as u16)?;
-            pending.push((reg, Instant::now()));
+            note_pending(pending, reg, stereo as u16);
         }
     } else {
         if pair as usize + 1 >= INPUTS {
@@ -970,7 +975,7 @@ fn do_set_stereo(
         }
         for reg in regs {
             write_reg(transport, reg, stereo as u16)?;
-            pending.push((reg, Instant::now()));
+            note_pending(pending, reg, stereo as u16);
         }
     }
     Ok(())
@@ -981,7 +986,7 @@ fn do_set_name(
     shared: &Shared,
     target: Target,
     name: &str,
-    pending: &mut Vec<(u16, Instant)>,
+    pending: &mut Vec<(u16, i16, Instant)>,
 ) -> Result<()> {
     let base = ctl_to_reg(Control::Name, target)?;
     let words = pack_name(name);
@@ -1003,7 +1008,7 @@ fn do_set_name(
     }
     for (i, w) in words.iter().enumerate() {
         write_reg(transport, base + i as u16, *w)?;
-        pending.push((base + i as u16, Instant::now()));
+        note_pending(pending, base + i as u16, *w);
     }
     Ok(())
 }
@@ -1011,7 +1016,7 @@ fn do_set_name(
 fn do_durec(
     transport: &mut dyn MidiTransport,
     cmd: DurecCommand,
-    pending: &mut Vec<(u16, Instant)>,
+    pending: &mut Vec<(u16, i16, Instant)>,
 ) -> Result<()> {
     let (reg, val) = match cmd {
         DurecCommand::Play => (0x3e9a, 0x8123),
@@ -1023,11 +1028,26 @@ fn do_durec(
         DurecCommand::PlayMode(v) => (0x3ea0, v),
     };
     write_reg(transport, reg, val)?;
-    pending.push((reg, Instant::now()));
+    note_pending(pending, reg, val);
     Ok(())
 }
 
-fn handle_frame(shared: &Shared, frame: &[u8]) {
+fn note_pending(pending: &mut Vec<(u16, i16, Instant)>, reg: u16, raw: u16) {
+    pending.retain(|(pending_reg, _, _)| *pending_reg != reg);
+    pending.push((reg, raw as i16, Instant::now()));
+}
+
+fn stale_pending_read(pending: &mut Vec<(u16, i16, Instant)>, reg: u16, val: i16) -> bool {
+    if let Some((_, expected, _)) = pending.iter().find(|(pending_reg, _, _)| *pending_reg == reg) {
+        if *expected != val {
+            return true;
+        }
+        pending.retain(|(pending_reg, _, _)| *pending_reg != reg);
+    }
+    false
+}
+
+fn handle_frame(shared: &Shared, frame: &[u8], pending: &mut Vec<(u16, i16, Instant)>) {
     let Ok((sub, words)) = decode_rme_packet(frame) else {
         return;
     };
@@ -1038,7 +1058,12 @@ fn handle_frame(shared: &Shared, frame: &[u8]) {
                 let mut st = shared.state.lock().unwrap();
                 for w in words {
                     match decode_register_word(w) {
-                        Ok((reg, val)) => events.extend(st.apply_register(reg, val)),
+                        Ok((reg, val)) => {
+                            if stale_pending_read(pending, reg, val) {
+                                continue;
+                            }
+                            events.extend(st.apply_register(reg, val));
+                        }
                         Err(_) => {}
                     }
                 }
