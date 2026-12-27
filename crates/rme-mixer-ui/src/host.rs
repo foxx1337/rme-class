@@ -7,7 +7,8 @@ use std::time::Duration;
 
 use rme_ucxii::{list_devices, open, ConnectionState, Event, MeterDemand, Session, UcxiiState};
 
-use crate::bind::{apply_write, coalesce_writes, WriteOp};
+use crate::bind::{apply_saved_routing, apply_write, coalesce_writes, WriteOp};
+use crate::config::SavedRouting;
 
 #[derive(Clone, Debug)]
 pub enum HostEvent {
@@ -25,28 +26,36 @@ pub struct SessionHost {
     events: Receiver<HostEvent>,
     pending_writes: Arc<Mutex<Vec<WriteOp>>>,
     pending_meter: Arc<Mutex<Option<MeterDemand>>>,
+    saved_routing: Arc<Mutex<Option<SavedRouting>>>,
     thread: Option<JoinHandle<()>>,
 }
 
 impl SessionHost {
-    pub fn start() -> Self {
+    pub fn start(routing: Option<SavedRouting>) -> Self {
         let (cmd_tx, cmd_rx) = mpsc::channel();
         let (event_tx, event_rx) = mpsc::channel();
         let pending_writes = Arc::new(Mutex::new(Vec::new()));
         let pending_meter = Arc::new(Mutex::new(None));
+        let saved_routing = Arc::new(Mutex::new(routing));
         let writes = pending_writes.clone();
         let meter = pending_meter.clone();
+        let routing = saved_routing.clone();
         let thread = thread::Builder::new()
             .name("rme-mixer-session".into())
-            .spawn(move || run_host(cmd_rx, event_tx, writes, meter))
+            .spawn(move || run_host(cmd_rx, event_tx, writes, meter, routing))
             .expect("session thread");
         Self {
             cmd: cmd_tx,
             events: event_rx,
             pending_writes,
             pending_meter,
+            saved_routing,
             thread: Some(thread),
         }
+    }
+
+    pub fn set_routing(&self, routing: Option<SavedRouting>) {
+        *self.saved_routing.lock().unwrap() = routing;
     }
 
     pub fn send_writes(&self, writes: Vec<WriteOp>) {
@@ -85,6 +94,7 @@ fn run_host(
     event_tx: Sender<HostEvent>,
     pending_writes: Arc<Mutex<Vec<WriteOp>>>,
     pending_meter: Arc<Mutex<Option<MeterDemand>>>,
+    saved_routing: Arc<Mutex<Option<SavedRouting>>>,
 ) {
     let mut session: Option<Session> = None;
     let mut subscription: Option<Receiver<Event>> = None;
@@ -101,6 +111,13 @@ fn run_host(
                 Ok(opened) => {
                     let name = opened.device_id().to_string();
                     subscription = Some(opened.subscribe());
+                    if let Some(routing) = saved_routing.lock().unwrap().clone() {
+                        if let Err(err) = apply_saved_routing(&opened, &routing) {
+                            let _ = event_tx.send(HostEvent::Status(format!(
+                                "Saved routing write failed: {err}"
+                            )));
+                        }
+                    }
                     let snap = opened.snapshot();
                     let _ = event_tx.send(HostEvent::Status(format!("Connected  {name}")));
                     let _ = event_tx.send(HostEvent::Snapshot(Box::new(snap)));

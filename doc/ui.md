@@ -35,6 +35,13 @@ Dynamics and Auto Level meters are requested only while a D pop-out is
 open. The Submix dropdown is 140 px wide at scale 1. A Dark checkbox on the title row
 switches the theme. UI-only choices persist in `$XDG_CONFIG_HOME/rme-mixer/ui.toml`, or
 `~/.config/rme-mixer/ui.toml`. The `dark` key restores the theme on launch.
+Mix routing is stored beside those keys as `routing.input` and
+`routing.playback`. Playback sends are saved because the card does not
+report them. After a mix fader or balance edit, the mixer writes the
+owned sends into `ui.toml`. On the next start, after the session opens
+and the refresh dump settles, the application sends that saved routing
+to the card. If `ui.toml` has no `routing` table, the card mix is left
+as it is. Hardware-input mix can still be read from the card dump.
 The mixer computes one scale from the window size:
 `min(width / 1600, height / 1320)`. Scale 1 keeps the default layout.
 Pixel sizes are multiplied by that scale. Text follows the same scale

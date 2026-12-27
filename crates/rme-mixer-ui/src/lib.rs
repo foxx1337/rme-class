@@ -18,7 +18,9 @@ pub mod stereo;
 pub mod strip;
 
 pub use balance::{clamp_balance, format_balance, BalanceControl, BalanceEvent};
-pub use config::{config_path, load as load_config, save as save_config, MixerConfig};
+pub use config::{
+    config_path, load as load_config, save as save_config, MixerConfig, SavedRouting, SavedSend,
+};
 pub use db::{VolumeScale, MIX_MAX_DB, MIX_MIN_DB, MIX_NEG_INF_DB, MIX_STEP_DB};
 pub use dynamics::DynamicsPanel;
 pub use eq::EqPanel;

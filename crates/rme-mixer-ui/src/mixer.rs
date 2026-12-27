@@ -10,8 +10,8 @@ use gpui_kit::*;
 use rme_ucxii::{MeterDemand, UcxiiState};
 
 use crate::bind::{
-    category_for, live_from_snapshot, pair_names, submix_labels, submix_output_index,
-    submix_slot_for_output, writes_for_edit, RowKind,
+    capture_routing, category_for, live_from_snapshot, pair_names, record_mix_writes,
+    submix_labels, submix_output_index, submix_slot_for_output, writes_for_edit, RowKind, WriteOp,
 };
 use crate::config::{load as load_config, save as save_config, MixerConfig};
 use crate::host::{HostEvent, SessionHost};
@@ -39,6 +39,8 @@ pub struct MixerApp {
     applying: bool,
     pending_apply: bool,
     persist_dirty: bool,
+    routing_input: bool,
+    routing_playback: bool,
     pending_window_bounds: Option<(f32, f32, f32, f32)>,
     window_bounds_changed_at: Option<Instant>,
     _subscriptions: Vec<Subscription>,
@@ -105,7 +107,17 @@ impl MixerApp {
             }));
         }
 
-        let host = SessionHost::start();
+        let routing_input = config
+            .routing
+            .as_ref()
+            .and_then(|routing| routing.input_sends())
+            .is_some();
+        let routing_playback = config
+            .routing
+            .as_ref()
+            .and_then(|routing| routing.playback_sends())
+            .is_some();
+        let host = SessionHost::start(config.routing.clone());
         host.set_meter_demand(MeterDemand {
             channel_meters: true,
             ..Default::default()
@@ -130,6 +142,8 @@ impl MixerApp {
             applying: false,
             pending_apply: false,
             persist_dirty: false,
+            routing_input,
+            routing_playback,
             pending_window_bounds: None,
             window_bounds_changed_at: None,
             _subscriptions: subscriptions,
@@ -144,12 +158,20 @@ impl MixerApp {
                     self.status = status.into();
                 }
                 HostEvent::Snapshot(snap) => {
+                    if !self.any_fader_dragging(cx) {
+                        self.remember_routing(&snap);
+                    }
                     self.snapshot = Some(*snap);
                     self.pending_apply = true;
                 }
             }
         }
         self.settle_window_bounds();
+        if !self.any_fader_dragging(cx) {
+            if let Some(snap) = self.snapshot.clone() {
+                self.remember_routing(&snap);
+            }
+        }
         if self.persist_dirty && !self.any_fader_dragging(cx) {
             self.flush_config();
         }
@@ -217,6 +239,23 @@ impl MixerApp {
             &mut self.config,
         );
         self.strips[index].last = live;
+        if writes
+            .iter()
+            .any(|write| matches!(write, WriteOp::Mix { .. }))
+        {
+            match self.strips[index].row {
+                RowKind::Input => self.routing_input = true,
+                RowKind::Playback => self.routing_playback = true,
+                RowKind::Output => {}
+            }
+            let mut routing = self.config.routing.clone().unwrap_or_default();
+            record_mix_writes(&mut routing, self.snapshot.as_ref(), &writes);
+            if !routing.is_empty() {
+                self.config.routing = Some(routing.clone());
+                self.host.set_routing(Some(routing));
+                self.persist_dirty = true;
+            }
+        }
         self.host.send_writes(writes);
         if self.config != config_before {
             self.persist_dirty = true;
@@ -241,6 +280,33 @@ impl MixerApp {
         self.strips
             .iter()
             .any(|row| row.strip.read(cx).fader_dragging(cx))
+    }
+
+    fn remember_routing(&mut self, snap: &UcxiiState) {
+        if !self.routing_input && !self.routing_playback {
+            return;
+        }
+        let mut next = capture_routing(
+            snap,
+            self.config.routing.as_ref(),
+            self.routing_input,
+            self.routing_playback,
+        );
+        if self.routing_playback && playback_snapshot_blank(snap) {
+            if let Some(saved) = self
+                .config
+                .routing
+                .as_ref()
+                .and_then(|routing| routing.playback.clone())
+            {
+                next.playback = Some(saved);
+            }
+        }
+        if self.config.routing.as_ref() != Some(&next) {
+            self.config.routing = Some(next.clone());
+            self.host.set_routing(Some(next));
+            self.persist_dirty = true;
+        }
     }
 
     fn flush_config(&mut self) {
@@ -381,6 +447,15 @@ impl Render for MixerApp {
             .child(self.row_view("Playback", RowKind::Playback, theme.muted_foreground))
             .child(self.row_view("Output", RowKind::Output, theme.muted_foreground))
     }
+}
+
+fn playback_snapshot_blank(snap: &UcxiiState) -> bool {
+    (0..20).all(|out| {
+        (0..20).all(|pb| {
+            let db = snap.mix_send(out, rme_ucxii::MixSource::Playback(pb)).db;
+            db.is_infinite() && db.is_sign_negative()
+        })
+    })
 }
 
 fn apply_theme(dark: bool, window: &mut Window, cx: &mut App) {

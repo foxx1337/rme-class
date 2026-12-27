@@ -1,8 +1,10 @@
 //! Map crate snapshots onto approved strip controls and write edits back.
 
-use rme_ucxii::{ChannelFx, Control, MixSend, MixSource, Target, UcxiiState, Value, OUTPUTS};
+use rme_ucxii::{
+    ChannelFx, Control, MixSend, MixSource, Session, Target, UcxiiState, Value, INPUTS, OUTPUTS,
+};
 
-use crate::config::MixerConfig;
+use crate::config::{MixerConfig, SavedRouting, SavedSend};
 use crate::live::{DynamicsValues, EqValues, SettingsValues, StripLive};
 use crate::strip::StripCategory;
 
@@ -973,6 +975,161 @@ fn same_write(left: &WriteOp, right: &WriteOp) -> bool {
     }
 }
 
+/// Capture mix sends from the local snapshot. Input mix can also come from the card dump.
+pub fn capture_routing(
+    snap: &UcxiiState,
+    previous: Option<&SavedRouting>,
+    capture_input: bool,
+    capture_playback: bool,
+) -> SavedRouting {
+    let mut routing = previous.cloned().unwrap_or_default();
+    if capture_input {
+        routing.input = Some(send_table(snap, true));
+    }
+    if capture_playback {
+        routing.playback = Some(send_table(snap, false));
+    }
+    routing
+}
+
+fn send_table(snap: &UcxiiState, inputs: bool) -> Vec<Vec<SavedSend>> {
+    (0..OUTPUTS)
+        .map(|out| {
+            (0..INPUTS)
+                .map(|ch| {
+                    let source = if inputs {
+                        MixSource::Input(ch as u8)
+                    } else {
+                        MixSource::Playback(ch as u8)
+                    };
+                    SavedSend::from_mix(snap.mix_send(out as u8, source))
+                })
+                .collect()
+        })
+        .collect()
+}
+
+/// Overlay mix writes onto the saved routing tables.
+pub fn record_mix_writes(
+    routing: &mut SavedRouting,
+    snap: Option<&UcxiiState>,
+    writes: &[WriteOp],
+) {
+    for write in writes {
+        let WriteOp::Mix {
+            output,
+            source,
+            send,
+        } = write
+        else {
+            continue;
+        };
+        let saved = SavedSend::from_mix(*send);
+        match source {
+            MixSource::Input(_) => {
+                let table = routing
+                    .input
+                    .get_or_insert_with(|| empty_or_snapshot(snap, true));
+                store_send(table, snap, *output, *source, saved);
+            }
+            MixSource::Playback(_) => {
+                let table = routing
+                    .playback
+                    .get_or_insert_with(|| empty_or_snapshot(snap, false));
+                store_send(table, snap, *output, *source, saved);
+            }
+        }
+    }
+}
+
+fn empty_or_snapshot(snap: Option<&UcxiiState>, inputs: bool) -> Vec<Vec<SavedSend>> {
+    snap.map(|snap| send_table(snap, inputs))
+        .unwrap_or_else(|| vec![vec![SavedSend::default(); INPUTS]; OUTPUTS])
+}
+
+fn store_send(
+    table: &mut [Vec<SavedSend>],
+    snap: Option<&UcxiiState>,
+    output: u8,
+    source: MixSource,
+    send: SavedSend,
+) {
+    let mut out = output as usize;
+    let mut src = source.index() % INPUTS;
+    if let Some(snap) = snap {
+        if snap.mix.output_stereo[out] && out & 1 == 1 {
+            out -= 1;
+        }
+        let flags_src = source.index();
+        if snap.sources.stereo[flags_src] && src & 1 == 1 {
+            src -= 1;
+        }
+        if out < table.len() && src < table[out].len() {
+            table[out][src] = send;
+            if snap.sources.stereo[source.index() & !1] && src + 1 < table[out].len() {
+                table[out][src + 1] = send;
+            }
+            if snap.mix.output_stereo[out] && out + 1 < table.len() {
+                table[out + 1][src] = send;
+                if snap.sources.stereo[source.index() & !1] && src + 1 < table[out + 1].len() {
+                    table[out + 1][src + 1] = send;
+                }
+            }
+        }
+        return;
+    }
+    if out < table.len() && src < table[out].len() {
+        table[out][src] = send;
+    }
+}
+
+/// Write saved mix sends to the card. Missing tables are left untouched.
+pub fn apply_saved_routing(session: &Session, routing: &SavedRouting) -> rme_ucxii::Result<()> {
+    if let Some(table) = routing.input_sends() {
+        apply_send_table(session, table, true)?;
+    }
+    if let Some(table) = routing.playback_sends() {
+        apply_send_table(session, table, false)?;
+    }
+    Ok(())
+}
+
+fn apply_send_table(
+    session: &Session,
+    table: &[Vec<SavedSend>],
+    inputs: bool,
+) -> rme_ucxii::Result<()> {
+    for (out, row) in table.iter().enumerate() {
+        for (ch, send) in row.iter().enumerate() {
+            let source = if inputs {
+                MixSource::Input(ch as u8)
+            } else {
+                MixSource::Playback(ch as u8)
+            };
+            session.set_mix(out as u8, source, send.to_mix())?;
+        }
+    }
+    Ok(())
+}
+
+impl SavedSend {
+    fn from_mix(send: MixSend) -> Self {
+        Self {
+            db: send.db,
+            pan: send.pan,
+            width: send.width,
+        }
+    }
+
+    fn to_mix(self) -> MixSend {
+        MixSend {
+            db: self.db,
+            pan: self.pan,
+            width: self.width,
+        }
+    }
+}
+
 pub fn apply_write(session: &rme_ucxii::Session, op: &WriteOp) -> rme_ucxii::Result<()> {
     match op {
         WriteOp::Set { ctl, target, value } => session.set(*ctl, *target, value.clone()),
@@ -1017,11 +1174,17 @@ pub fn submix_slot_for_output(output: u8) -> usize {
 #[cfg(test)]
 mod tests {
     use super::{
-        coalesce_writes, live_from_snapshot, submix_labels, submix_output_index,
-        submix_slot_for_output, writes_for_edit, RowKind, WriteOp,
+        apply_saved_routing, capture_routing, coalesce_writes, live_from_snapshot,
+        record_mix_writes, submix_labels, submix_output_index, submix_slot_for_output,
+        writes_for_edit, RowKind, WriteOp,
     };
-    use crate::config::MixerConfig;
-    use rme_ucxii::{output_info, Control, Target, UcxiiState, Value};
+    use crate::config::{MixerConfig, SavedRouting, SavedSend};
+    use rme_ucxii::map::mix_level_reg;
+    use rme_ucxii::{
+        open_fake, output_info, Control, FakeHandle, MixSource, SessionOptions, Target, UcxiiState,
+        Value,
+    };
+    use std::time::Duration;
 
     #[test]
     fn submix_labels_match_hardware_pairs() {
@@ -1119,5 +1282,138 @@ mod tests {
                 value: Value::Float(-18.0),
             }
         );
+    }
+
+    fn silent_table() -> Vec<Vec<SavedSend>> {
+        vec![vec![SavedSend::default(); 20]; 20]
+    }
+
+    fn fast_opts() -> SessionOptions {
+        SessionOptions {
+            heartbeat_interval: Duration::from_millis(40),
+            meter_interval: Duration::from_millis(30),
+            refresh_timeout: Duration::from_millis(500),
+            dump_settle: Duration::from_millis(30),
+            reconnect: false,
+            restore: Default::default(),
+        }
+    }
+
+    #[test]
+    fn capture_keeps_playback_sends_the_card_does_not_report() {
+        let mut snap = UcxiiState::new();
+        snap.mix.output_stereo[6] = true;
+        snap.mix.output_stereo[7] = true;
+        snap.sources.stereo[20] = true;
+        snap.sources.stereo[21] = true;
+        rme_ucxii::mix::set_level(
+            &mut snap.mix,
+            &snap.sources,
+            6,
+            20,
+            true,
+            &rme_ucxii::mix::Level {
+                vol: 1.0,
+                pan: 0,
+                width: 100,
+            },
+        );
+        snap.rebuild_ui();
+        let routing = capture_routing(&snap, None, false, true);
+        let playback = routing.playback_sends().expect("playback table");
+        assert!((playback[6][0].db - 0.0).abs() < 0.05);
+        assert!(playback[0][0].db.is_infinite() && playback[0][0].db.is_sign_negative());
+        assert!(routing.input.is_none());
+    }
+
+    #[test]
+    fn saved_playback_routing_is_written_after_open() {
+        let fake = FakeHandle::new();
+        fake.set_echo_writes(false);
+        let session = open_fake(fake.clone(), fast_opts()).expect("open fake");
+        let mut playback = silent_table();
+        playback[6][0] = SavedSend {
+            db: 0.0,
+            pan: 0,
+            width: 100,
+        };
+        playback[6][1] = SavedSend {
+            db: 0.0,
+            pan: 0,
+            width: 100,
+        };
+        playback[7][0] = SavedSend {
+            db: 0.0,
+            pan: 0,
+            width: 100,
+        };
+        playback[7][1] = SavedSend {
+            db: 0.0,
+            pan: 0,
+            width: 100,
+        };
+        apply_saved_routing(
+            &session,
+            &SavedRouting {
+                input: None,
+                playback: Some(playback),
+            },
+        )
+        .unwrap();
+        let snap = session.snapshot();
+        let send = snap.mix_send(6, MixSource::Playback(0));
+        assert!((send.db - 0.0).abs() < 0.05);
+        let analog = snap.mix_send(0, MixSource::Playback(0));
+        assert!(analog.db.is_infinite() && analog.db.is_sign_negative());
+        let written = fake.written_registers();
+        let phones = mix_level_reg(6, 20).unwrap();
+        assert!(
+            written.iter().any(|(reg, _)| *reg == phones),
+            "playback mix level for Phones 7 should be written"
+        );
+        session.close().unwrap();
+    }
+
+    #[test]
+    fn record_mix_writes_stores_playback_pair() {
+        let mut snap = UcxiiState::new();
+        snap.mix.output_stereo[6] = true;
+        snap.mix.output_stereo[7] = true;
+        snap.sources.stereo[20] = true;
+        snap.sources.stereo[21] = true;
+        let mut routing = SavedRouting::default();
+        record_mix_writes(
+            &mut routing,
+            Some(&snap),
+            &[WriteOp::Mix {
+                output: 6,
+                source: MixSource::Playback(0),
+                send: rme_ucxii::MixSend {
+                    db: -3.0,
+                    pan: 0,
+                    width: 100,
+                },
+            }],
+        );
+        let playback = routing.playback_sends().expect("playback table");
+        assert_eq!(playback[6][0].db, -3.0);
+        assert_eq!(playback[7][1].db, -3.0);
+        assert!(playback[0][0].db.is_infinite());
+    }
+
+    #[test]
+    fn missing_routing_writes_no_mix_levels() {
+        let fake = FakeHandle::new();
+        fake.set_echo_writes(false);
+        let session = open_fake(fake.clone(), fast_opts()).expect("open fake");
+        fake.take_outgoing();
+        apply_saved_routing(&session, &SavedRouting::default()).unwrap();
+        let mix_writes = fake
+            .written_registers()
+            .into_iter()
+            .filter(|(reg, _)| (0x4000..0x4500).contains(reg))
+            .count();
+        assert_eq!(mix_writes, 0);
+        session.close().unwrap();
     }
 }

@@ -33,6 +33,61 @@ pub struct MixerConfig {
     pub window_width: Option<f32>,
     #[serde(default)]
     pub window_height: Option<f32>,
+    /// Mix routing the mixer owns. Missing in older `ui.toml` files.
+    /// Playback sends are included because the card does not report them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub routing: Option<SavedRouting>,
+}
+
+/// One mix send stored in `ui.toml`.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
+pub struct SavedSend {
+    pub db: f32,
+    pub pan: i16,
+    pub width: i16,
+}
+
+impl Default for SavedSend {
+    fn default() -> Self {
+        Self {
+            db: f32::NEG_INFINITY,
+            pan: 0,
+            width: 100,
+        }
+    }
+}
+
+/// Mix sends saved beside the other `ui.toml` keys.
+/// `input[output][input]` and `playback[output][playback]` are 20×20.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Default)]
+pub struct SavedRouting {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input: Option<Vec<Vec<SavedSend>>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub playback: Option<Vec<Vec<SavedSend>>>,
+}
+
+impl SavedRouting {
+    pub fn is_empty(&self) -> bool {
+        self.input.is_none() && self.playback.is_none()
+    }
+
+    pub fn input_sends(&self) -> Option<&[Vec<SavedSend>]> {
+        valid_send_table(self.input.as_deref())
+    }
+
+    pub fn playback_sends(&self) -> Option<&[Vec<SavedSend>]> {
+        valid_send_table(self.playback.as_deref())
+    }
+}
+
+fn valid_send_table(table: Option<&[Vec<SavedSend>]>) -> Option<&[Vec<SavedSend>]> {
+    let table = table?;
+    if table.len() == 20 && table.iter().all(|row| row.len() == 20) {
+        Some(table)
+    } else {
+        None
+    }
 }
 
 impl Default for MixerConfig {
@@ -53,6 +108,7 @@ impl Default for MixerConfig {
             window_y: None,
             window_width: None,
             window_height: None,
+            routing: None,
         }
     }
 }
@@ -77,6 +133,14 @@ pub fn load_from(path: &Path) -> io::Result<MixerConfig> {
     if config.schema_version == 0 {
         config.schema_version = SCHEMA_VERSION;
     }
+    if let Some(routing) = &config.routing {
+        if routing.is_empty()
+            || (routing.input.is_some() && routing.input_sends().is_none())
+            || (routing.playback.is_some() && routing.playback_sends().is_none())
+        {
+            config.routing = None;
+        }
+    }
     Ok(config)
 }
 
@@ -98,7 +162,7 @@ pub fn save_to(path: &Path, config: &MixerConfig) -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{load_from, save_to, MixerConfig};
+    use super::{load_from, save_to, MixerConfig, SavedRouting, SavedSend};
 
     #[test]
     fn roundtrip_ui_toml() {
@@ -134,6 +198,62 @@ mod tests {
         std::fs::write(&path, stripped).unwrap();
         let loaded = load_from(&path).unwrap();
         assert!(!loaded.dark);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    fn send_table(fill: SavedSend) -> Vec<Vec<SavedSend>> {
+        vec![vec![fill; 20]; 20]
+    }
+
+    #[test]
+    fn missing_routing_stays_absent() {
+        let dir =
+            std::env::temp_dir().join(format!("rme-mixer-config-routing-{}", std::process::id()));
+        let path = dir.join("ui.toml");
+        save_to(&path, &MixerConfig::default()).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(!text.contains("routing"));
+        let loaded = load_from(&path).unwrap();
+        assert!(loaded.routing.is_none());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn routing_roundtrip_keeps_playback_sends() {
+        let dir = std::env::temp_dir().join(format!(
+            "rme-mixer-config-routing-roundtrip-{}",
+            std::process::id()
+        ));
+        let path = dir.join("ui.toml");
+        let mut config = MixerConfig::default();
+        config.submix = 6;
+        let mut playback = send_table(SavedSend::default());
+        playback[6][0] = SavedSend {
+            db: 0.0,
+            pan: 0,
+            width: 100,
+        };
+        playback[7][1] = SavedSend {
+            db: -6.0,
+            pan: 0,
+            width: 100,
+        };
+        config.routing = Some(SavedRouting {
+            input: Some(send_table(SavedSend {
+                db: -12.0,
+                pan: 0,
+                width: 100,
+            })),
+            playback: Some(playback),
+        });
+        save_to(&path, &config).unwrap();
+        let loaded = load_from(&path).unwrap();
+        assert_eq!(loaded.submix, 6);
+        let routing = loaded.routing.expect("saved routing");
+        let playback = routing.playback_sends().expect("playback table");
+        assert_eq!(playback[6][0].db, 0.0);
+        assert_eq!(playback[7][1].db, -6.0);
+        assert!(playback[0][0].db.is_infinite() && playback[0][0].db.is_sign_negative());
         let _ = std::fs::remove_dir_all(dir);
     }
 }
