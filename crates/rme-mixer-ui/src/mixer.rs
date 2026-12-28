@@ -12,9 +12,10 @@ use rme_ucxii::{DeviceId, MeterDemand, UcxiiState};
 use crate::bind::{
     apply_writes_locally, capture_routing, category_for, clock_hardware_from_snapshot,
     control_room_from_snapshot, live_from_snapshot, main_out_labels, pair_names, record_mix_writes,
-    reverb_echo_from_snapshot, submix_labels, submix_output_index, submix_slot_for_output,
-    writes_for_clock_hardware, writes_for_control_room, writes_for_edit, writes_for_reverb_echo,
-    ClockHardwareLive, ControlRoomLive, ReverbEchoLive, RowKind, WriteOp,
+    reverb_echo_from_snapshot, room_eq_from_snapshot, room_eq_output_labels, submix_labels,
+    submix_output_index, submix_slot_for_output, writes_for_clock_hardware,
+    writes_for_control_room, writes_for_edit, writes_for_reverb_echo, writes_for_room_eq,
+    ClockHardwareLive, ControlRoomLive, ReverbEchoLive, RoomEqLive, RowKind, WriteOp,
 };
 use crate::config::{load as load_config, save as save_config, MixerConfig};
 use crate::globals::{GlobalsPanel, GlobalsPanelEvent};
@@ -56,6 +57,8 @@ pub struct MixerApp {
     fx_held: Option<(ReverbEchoLive, Instant)>,
     control_room_live: ControlRoomLive,
     control_room_held: Option<(ControlRoomLive, Instant)>,
+    room_eq_live: RoomEqLive,
+    room_eq_held: Option<(RoomEqLive, Instant)>,
     applying: bool,
     pending_apply: bool,
     persist_dirty: bool,
@@ -174,6 +177,8 @@ impl MixerApp {
             fx_held: None,
             control_room_live: ControlRoomLive::default(),
             control_room_held: None,
+            room_eq_live: RoomEqLive::default(),
+            room_eq_held: None,
             applying: false,
             pending_apply: false,
             persist_dirty: false,
@@ -237,6 +242,7 @@ impl MixerApp {
         self.apply_clock_hardware(&snap, window, cx);
         self.apply_reverb_echo(&snap, window, cx);
         self.apply_control_room(&snap, window, cx);
+        self.apply_room_eq(&snap, window, cx);
         let submix = self.config.submix.min(19) as usize;
         let submix_stereo = snap.mix.output_stereo[submix] || snap.outputs[submix].stereo;
         for row in &mut self.strips {
@@ -375,10 +381,12 @@ impl MixerApp {
                 let live = self.globals.read(cx).live();
                 let fx = self.globals.read(cx).fx_live(cx);
                 let control_room = self.globals.read(cx).control_room_live(cx);
+                let room_eq = self.globals.read(cx).room_eq_live(cx);
                 let clock_changed = !live.same_controls(&self.clock_live);
                 let fx_changed = !fx.same_controls(&self.fx_live);
                 let control_room_changed = !control_room.same_controls(&self.control_room_live);
-                if !clock_changed && !fx_changed && !control_room_changed {
+                let room_eq_changed = !room_eq.same_controls(&self.room_eq_live);
+                if !clock_changed && !fx_changed && !control_room_changed && !room_eq_changed {
                     return;
                 }
                 let mut writes = Vec::new();
@@ -399,6 +407,11 @@ impl MixerApp {
                     ));
                     self.control_room_held = Some((control_room.clone(), Instant::now()));
                     self.control_room_live = control_room;
+                }
+                if room_eq_changed {
+                    writes.extend(writes_for_room_eq(&self.room_eq_live, &room_eq));
+                    self.room_eq_held = Some((room_eq.clone(), Instant::now()));
+                    self.room_eq_live = room_eq;
                 }
                 if let Some(snap) = self.snapshot.as_mut() {
                     apply_writes_locally(snap, &writes);
@@ -493,6 +506,28 @@ impl MixerApp {
         }
     }
 
+    fn apply_room_eq(&mut self, snap: &UcxiiState, window: &mut Window, cx: &mut Context<Self>) {
+        let labels = room_eq_output_labels(Some(snap));
+        self.globals.update(cx, |panel, cx| {
+            panel.set_room_eq_labels(labels, window, cx);
+        });
+        let mut live = room_eq_from_snapshot(snap);
+        if let Some((held, at)) = self.room_eq_held.clone() {
+            if at.elapsed() < HOLD_LOCAL_EDIT && !live.same_controls(&held) {
+                live = held;
+            } else {
+                self.room_eq_held = None;
+            }
+        }
+        self.globals.read(cx).keep_dragged_room_eq(&mut live, cx);
+        if live != self.room_eq_live {
+            self.globals.update(cx, |panel, cx| {
+                panel.apply_room_eq(&live, window, cx);
+            });
+            self.room_eq_live = live;
+        }
+    }
+
     fn sync_midi_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let selected = self.opened.clone().or_else(|| {
             self.devices
@@ -522,6 +557,7 @@ impl MixerApp {
     fn any_fader_dragging(&self, cx: &App) -> bool {
         self.globals.read(cx).fx_slider_dragging(cx)
             || self.globals.read(cx).control_room_slider_dragging(cx)
+            || self.globals.read(cx).room_eq_slider_dragging(cx)
             || self
                 .strips
                 .iter()

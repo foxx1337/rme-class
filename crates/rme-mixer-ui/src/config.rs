@@ -80,6 +80,8 @@ pub struct RightPanelSections {
     pub echo: bool,
     #[serde(default = "section_open")]
     pub control_room: bool,
+    #[serde(default = "section_open")]
+    pub room_eq: bool,
 }
 
 impl Default for RightPanelSections {
@@ -91,6 +93,7 @@ impl Default for RightPanelSections {
             reverb: true,
             echo: true,
             control_room: true,
+            room_eq: true,
         }
     }
 }
@@ -104,6 +107,7 @@ impl RightPanelSections {
             self.reverb,
             self.echo,
             self.control_room,
+            self.room_eq,
         ]
         .into_iter()
         .enumerate()
@@ -119,6 +123,7 @@ impl RightPanelSections {
             reverb: indices.contains(&3),
             echo: indices.contains(&4),
             control_room: indices.contains(&5),
+            room_eq: indices.contains(&6),
         }
     }
 }

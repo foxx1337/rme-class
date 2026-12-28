@@ -1598,6 +1598,14 @@ fn apply_set_locally(snap: &mut UcxiiState, ctl: Control, target: Target, value:
                 rme_ucxii::encode_ui_value(ctl, target, value),
             ) {
                 snap.registers.insert(reg, raw as i16);
+                if is_room_eq(ctl) {
+                    if let Target::Output(out) = target {
+                        let read = rme_ucxii::map::ROOMEQ_READ_BASE
+                            + ((out as u16) << 5)
+                            + (reg - rme_ucxii::map::ROOMEQ_WRITE_BASE - ((out as u16) << 5));
+                        snap.registers.insert(read, raw as i16);
+                    }
+                }
             }
         }
     }
@@ -2174,6 +2182,314 @@ pub fn writes_for_control_room(before: &ControlRoomLive, after: &ControlRoomLive
     writes
 }
 
+/// One Room EQ band. Bands 2–7 have no type register.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RoomEqBandLive {
+    pub kind: i16,
+    pub gain_db: f32,
+    pub freq: i16,
+    pub q: f32,
+}
+
+impl Default for RoomEqBandLive {
+    fn default() -> Self {
+        Self {
+            kind: 0,
+            gain_db: 0.0,
+            freq: 1000,
+            q: 0.7,
+        }
+    }
+}
+
+/// Room EQ for one hardware output.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RoomEqChannelLive {
+    pub enabled: bool,
+    pub delay_s: f32,
+    pub bands: [RoomEqBandLive; 9],
+}
+
+impl Default for RoomEqChannelLive {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            delay_s: 0.0,
+            bands: [RoomEqBandLive::default(); 9],
+        }
+    }
+}
+
+/// Room EQ values for all 20 hardware outputs.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RoomEqLive {
+    pub outputs: [RoomEqChannelLive; OUTPUTS],
+}
+
+impl Default for RoomEqLive {
+    fn default() -> Self {
+        Self {
+            outputs: std::array::from_fn(|_| RoomEqChannelLive::default()),
+        }
+    }
+}
+
+impl RoomEqLive {
+    pub fn same_controls(&self, other: &Self) -> bool {
+        self == other
+    }
+}
+
+pub const ROOMEQ_BAND1_TYPES: &[&str] = &["Peak", "Low Shelf", "High Pass", "Low Pass"];
+pub const ROOMEQ_BAND89_TYPES: &[&str] = &["Peak", "High Shelf", "Low Pass", "High Pass"];
+
+pub fn room_eq_band_has_type(band: usize) -> bool {
+    band == 0 || band == 7 || band == 8
+}
+
+pub fn room_eq_output_labels(snap: Option<&UcxiiState>) -> Vec<String> {
+    (0..OUTPUTS)
+        .map(|index| {
+            channel_name(snap.map(|s| s.outputs[index].name.as_str()), || {
+                rme_ucxii::output_info(index)
+                    .map(|info| info.name.to_string())
+                    .unwrap_or_else(|_| format!("Out {}", index + 1))
+            })
+        })
+        .collect()
+}
+
+pub fn room_eq_from_snapshot(snap: &UcxiiState) -> RoomEqLive {
+    let mut live = RoomEqLive::default();
+    for out in 0..OUTPUTS {
+        live.outputs[out] = clamp_room_eq_channel(RoomEqChannelLive {
+            enabled: room_eq_bool(snap, out as u8, Control::RoomEq),
+            delay_s: room_eq_scaled(snap, out as u8, Control::RoomEqDelay),
+            bands: [
+                room_eq_band(snap, out as u8, 0),
+                room_eq_band(snap, out as u8, 1),
+                room_eq_band(snap, out as u8, 2),
+                room_eq_band(snap, out as u8, 3),
+                room_eq_band(snap, out as u8, 4),
+                room_eq_band(snap, out as u8, 5),
+                room_eq_band(snap, out as u8, 6),
+                room_eq_band(snap, out as u8, 7),
+                room_eq_band(snap, out as u8, 8),
+            ],
+        });
+    }
+    live
+}
+
+pub fn clamp_room_eq_channel(mut live: RoomEqChannelLive) -> RoomEqChannelLive {
+    live.delay_s = snap_f32(live.delay_s, 0.0, 0.425, 0.001);
+    for (index, band) in live.bands.iter_mut().enumerate() {
+        if room_eq_band_has_type(index) {
+            band.kind = band.kind.clamp(0, 3);
+        } else {
+            band.kind = 0;
+        }
+        band.gain_db = snap_f32(band.gain_db, -20.0, 20.0, 0.1);
+        band.freq = band.freq.clamp(20, 20000);
+        band.q = snap_f32(band.q, 0.4, 9.9, 0.1);
+    }
+    live
+}
+
+pub fn writes_for_room_eq(before: &RoomEqLive, after: &RoomEqLive) -> Vec<WriteOp> {
+    let mut writes = Vec::new();
+    for out in 0..OUTPUTS {
+        let a = &before.outputs[out];
+        let b = &after.outputs[out];
+        let target = Target::Output(out as u8);
+        if a.enabled != b.enabled {
+            writes.push(WriteOp::Set {
+                ctl: Control::RoomEq,
+                target,
+                value: Value::Bool(b.enabled),
+            });
+        }
+        if (a.delay_s - b.delay_s).abs() > 1e-4 {
+            writes.push(WriteOp::Set {
+                ctl: Control::RoomEqDelay,
+                target,
+                value: Value::Float(b.delay_s),
+            });
+        }
+        for band in 0..9 {
+            writes_for_room_eq_band(&mut writes, target, band, &a.bands[band], &b.bands[band]);
+        }
+    }
+    writes
+}
+
+fn writes_for_room_eq_band(
+    writes: &mut Vec<WriteOp>,
+    target: Target,
+    band: usize,
+    before: &RoomEqBandLive,
+    after: &RoomEqBandLive,
+) {
+    if room_eq_band_has_type(band) && before.kind != after.kind {
+        writes.push(WriteOp::Set {
+            ctl: room_eq_band_type_ctl(band),
+            target,
+            value: Value::Enum(after.kind as i32),
+        });
+    }
+    if (before.gain_db - after.gain_db).abs() > 1e-4 {
+        writes.push(WriteOp::Set {
+            ctl: room_eq_band_gain_ctl(band),
+            target,
+            value: Value::Float(after.gain_db),
+        });
+    }
+    if before.freq != after.freq {
+        writes.push(WriteOp::Set {
+            ctl: room_eq_band_freq_ctl(band),
+            target,
+            value: Value::Int(after.freq as i32),
+        });
+    }
+    if (before.q - after.q).abs() > 1e-4 {
+        writes.push(WriteOp::Set {
+            ctl: room_eq_band_q_ctl(band),
+            target,
+            value: Value::Float(after.q),
+        });
+    }
+}
+
+fn room_eq_band(snap: &UcxiiState, out: u8, band: usize) -> RoomEqBandLive {
+    RoomEqBandLive {
+        kind: if room_eq_band_has_type(band) {
+            room_eq_i16(snap, out, room_eq_band_type_ctl(band))
+        } else {
+            0
+        },
+        gain_db: room_eq_scaled(snap, out, room_eq_band_gain_ctl(band)),
+        freq: room_eq_i16(snap, out, room_eq_band_freq_ctl(band)),
+        q: room_eq_scaled(snap, out, room_eq_band_q_ctl(band)),
+    }
+}
+
+fn room_eq_band_type_ctl(band: usize) -> Control {
+    match band {
+        0 => Control::RoomEqBand1Type,
+        7 => Control::RoomEqBand8Type,
+        _ => Control::RoomEqBand9Type,
+    }
+}
+
+fn room_eq_band_gain_ctl(band: usize) -> Control {
+    match band {
+        0 => Control::RoomEqBand1Gain,
+        1 => Control::RoomEqBand2Gain,
+        2 => Control::RoomEqBand3Gain,
+        3 => Control::RoomEqBand4Gain,
+        4 => Control::RoomEqBand5Gain,
+        5 => Control::RoomEqBand6Gain,
+        6 => Control::RoomEqBand7Gain,
+        7 => Control::RoomEqBand8Gain,
+        _ => Control::RoomEqBand9Gain,
+    }
+}
+
+fn room_eq_band_freq_ctl(band: usize) -> Control {
+    match band {
+        0 => Control::RoomEqBand1Freq,
+        1 => Control::RoomEqBand2Freq,
+        2 => Control::RoomEqBand3Freq,
+        3 => Control::RoomEqBand4Freq,
+        4 => Control::RoomEqBand5Freq,
+        5 => Control::RoomEqBand6Freq,
+        6 => Control::RoomEqBand7Freq,
+        7 => Control::RoomEqBand8Freq,
+        _ => Control::RoomEqBand9Freq,
+    }
+}
+
+fn room_eq_band_q_ctl(band: usize) -> Control {
+    match band {
+        0 => Control::RoomEqBand1Q,
+        1 => Control::RoomEqBand2Q,
+        2 => Control::RoomEqBand3Q,
+        3 => Control::RoomEqBand4Q,
+        4 => Control::RoomEqBand5Q,
+        5 => Control::RoomEqBand6Q,
+        6 => Control::RoomEqBand7Q,
+        7 => Control::RoomEqBand8Q,
+        _ => Control::RoomEqBand9Q,
+    }
+}
+
+fn is_room_eq(ctl: Control) -> bool {
+    matches!(
+        ctl,
+        Control::RoomEq
+            | Control::RoomEqDelay
+            | Control::RoomEqBand1Type
+            | Control::RoomEqBand1Gain
+            | Control::RoomEqBand1Freq
+            | Control::RoomEqBand1Q
+            | Control::RoomEqBand2Gain
+            | Control::RoomEqBand2Freq
+            | Control::RoomEqBand2Q
+            | Control::RoomEqBand3Gain
+            | Control::RoomEqBand3Freq
+            | Control::RoomEqBand3Q
+            | Control::RoomEqBand4Gain
+            | Control::RoomEqBand4Freq
+            | Control::RoomEqBand4Q
+            | Control::RoomEqBand5Gain
+            | Control::RoomEqBand5Freq
+            | Control::RoomEqBand5Q
+            | Control::RoomEqBand6Gain
+            | Control::RoomEqBand6Freq
+            | Control::RoomEqBand6Q
+            | Control::RoomEqBand7Gain
+            | Control::RoomEqBand7Freq
+            | Control::RoomEqBand7Q
+            | Control::RoomEqBand8Type
+            | Control::RoomEqBand8Gain
+            | Control::RoomEqBand8Freq
+            | Control::RoomEqBand8Q
+            | Control::RoomEqBand9Type
+            | Control::RoomEqBand9Gain
+            | Control::RoomEqBand9Freq
+            | Control::RoomEqBand9Q
+    )
+}
+
+fn room_eq_raw(snap: &UcxiiState, out: u8, ctl: Control) -> i16 {
+    let Ok(write) = rme_ucxii::ctl_to_reg(ctl, Target::Output(out)) else {
+        return 0;
+    };
+    let read = rme_ucxii::map::ROOMEQ_READ_BASE + (write - rme_ucxii::map::ROOMEQ_WRITE_BASE);
+    snap.registers
+        .get(&read)
+        .copied()
+        .or_else(|| snap.registers.get(&write).copied())
+        .unwrap_or(0)
+}
+
+fn room_eq_bool(snap: &UcxiiState, out: u8, ctl: Control) -> bool {
+    room_eq_raw(snap, out, ctl) != 0
+}
+
+fn room_eq_i16(snap: &UcxiiState, out: u8, ctl: Control) -> i16 {
+    room_eq_raw(snap, out, ctl)
+}
+
+fn room_eq_scaled(snap: &UcxiiState, out: u8, ctl: Control) -> f32 {
+    let raw = room_eq_raw(snap, out, ctl);
+    if let Some(scale) = rme_ucxii::scale_for(ctl) {
+        rme_ucxii::from_fixed(raw, scale)
+    } else {
+        raw as f32
+    }
+}
+
 fn push_global_bool(writes: &mut Vec<WriteOp>, ctl: Control, before: bool, after: bool) {
     if before != after {
         writes.push(WriteOp::Set {
@@ -2245,10 +2561,10 @@ mod tests {
         apply_mix_writes_locally, apply_saved_routing, apply_write, apply_writes_locally,
         capture_routing, clock_hardware_from_snapshot, coalesce_writes, control_room_from_snapshot,
         live_from_snapshot, main_out_index, main_out_labels, main_out_value, record_mix_writes,
-        reverb_echo_from_snapshot, submix_labels, submix_output_index, submix_slot_for_output,
-        writes_for_clock_hardware, writes_for_control_room, writes_for_edit,
-        writes_for_reverb_echo, ClockHardwareLive, ControlRoomLive, ReverbEchoLive, RowKind,
-        WriteOp,
+        reverb_echo_from_snapshot, room_eq_from_snapshot, submix_labels, submix_output_index,
+        submix_slot_for_output, writes_for_clock_hardware, writes_for_control_room,
+        writes_for_edit, writes_for_reverb_echo, writes_for_room_eq, ClockHardwareLive,
+        ControlRoomLive, ReverbEchoLive, RoomEqLive, RowKind, WriteOp,
     };
     use crate::config::{MixerConfig, SavedRouting, SavedSend};
     use rme_ucxii::map::mix_level_reg;
@@ -3455,5 +3771,31 @@ mod tests {
         assert!((painted.dim_reduction_db + 6.0).abs() < 1e-5);
         assert!((painted.recall_volume_db + 3.5).abs() < 1e-5);
         let _ = ControlRoomLive::default();
+    }
+
+    #[test]
+    fn room_eq_reads_dump_and_writes_locally() {
+        let mut snap = UcxiiState::new();
+        let read = rme_ucxii::map::ROOMEQ_READ_BASE + (2 << 5);
+        snap.registers.insert(read + 1, 1);
+        snap.registers.insert(read + 3, 15);
+        snap.registers.insert(read + 4, 80);
+        snap.registers.insert(read, 12);
+        let live = room_eq_from_snapshot(&snap);
+        assert!(live.outputs[2].enabled);
+        assert!((live.outputs[2].bands[0].gain_db - 1.5).abs() < 1e-5);
+        assert_eq!(live.outputs[2].bands[0].freq, 80);
+        assert!((live.outputs[2].delay_s - 0.012).abs() < 1e-5);
+
+        let mut after = live.clone();
+        after.outputs[2].enabled = false;
+        after.outputs[2].bands[0].gain_db = -3.0;
+        let writes = writes_for_room_eq(&live, &after);
+        apply_writes_locally(&mut snap, &writes);
+        let painted = room_eq_from_snapshot(&snap);
+        assert!(!painted.outputs[2].enabled);
+        assert!((painted.outputs[2].bands[0].gain_db + 3.0).abs() < 1e-5);
+        assert_eq!(writes.len(), 2);
+        let _ = RoomEqLive::default();
     }
 }

@@ -19,7 +19,7 @@ cargo run -p rme-class
 cargo run -p rme-class -- --mixer
 ```
 
-A right-hand panel holds MIDI, Clock, Hardware, Reverb, Echo, and Control Room.
+A right-hand panel holds MIDI, Clock, Hardware, Reverb, Echo, Control Room, and Room EQ.
 Each of those sections is collapsible. The header keeps the muted section
 title and adds a chevron. Closed, only the header row remains. Open, the
 same controls appear under it. Several sections can stay open. All sections
@@ -68,15 +68,27 @@ Recall each have a slider and a 60 px numeric box. Wheel over the slider
 still updates the value and the box while the box has focus. These
 controls follow the card after refresh.
 
+Room EQ sits under Control Room. The UCX II has 9 Room EQ bands on
+hardware outputs. The crate maps all 20 outputs. The User's Guide says
+Room EQ is output-only and that at most 16 channels or 8 stereo pairs
+can run at once. The mixer follows the crate map. Pick an output by its
+device name. Enable, Delay 0.000…0.425 s, and bands 1…9 follow the card.
+Band 1 types are Peak, Low Shelf, High Pass, and Low Pass. Bands 8 and 9
+are Peak, High Shelf, Low Pass, and High Pass. Bands 2…7 are Peak. Each
+band has Gain −20.0…+20.0 dB, Freq 20…20000 Hz, and Q 0.4…9.9. Value
+boxes are 60 px wide. Wheel over a slider still updates the box while it
+has focus. Dump registers are read from `0x35D0`; writes go to `0x3400`.
+
 Input and playback faders write mix sends to
 the selected Submix. Mix writes update the local mix model immediately.
 Output faders write output volume. Every control write, including
-Dynamics, clock, hardware, reverb, echo, control room, buttons, dropdowns,
+Dynamics, clock, hardware, reverb, echo, control room, Room EQ, buttons, dropdowns,
 and checkboxes, updates the local snapshot before the card write, the same
 way mix writes do. A later card echo may still confirm the value. Until
 the card agrees, a stale read does not restore the previous value, and
-the mixer keeps the value the user set. Clock, hardware, reverb, echo, and
-control room keep that local hold for 500 ms, the same way strip controls do.
+the mixer keeps the value the user set. Clock, hardware, reverb, echo,
+control room, and Room EQ keep that local hold for 500 ms, the same way
+strip controls do.
 While any slider is being dragged, a card snapshot does not overwrite
 that slider. The card value is applied after
 the drag ends. During a drag the mixer keeps only the latest value for
@@ -106,8 +118,8 @@ left of the right-hand panel and resize with the window. Their width is
 the window minus padding, the panel gap, and the panel plus its scrollbar
 gutter. If a row, including split pairs or an open pop-out, is wider than
 that space, the strips shrink further so they still fit. Those rows do
-not scroll horizontally. The right-hand MIDI, Clock, Hardware, Reverb, Echo, and
-Control Room panel stays beside those rows. That panel scrolls vertically
+not scroll horizontally. The right-hand MIDI, Clock, Hardware, Reverb, Echo,
+Control Room, and Room EQ panel stays beside those rows. That panel scrolls vertically
 and shows a vertical scroll bar. The default window is 1600×1320 so the title, Submix,
 and three strip rows, including Output, fit without vertical scroll.
 `ui-test` uses the same control scale against its 1480×760 design window.

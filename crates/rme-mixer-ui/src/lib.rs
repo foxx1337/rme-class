@@ -15,6 +15,7 @@ pub mod live;
 pub mod meter;
 pub mod mixer;
 pub mod pair;
+pub mod room_eq;
 pub mod scale;
 pub mod settings;
 pub mod stereo;
@@ -34,6 +35,7 @@ pub use fx::ReverbEchoPanel;
 pub use live::{DynamicsValues, EqValues, SettingsValues, StripLive};
 pub use meter::{clamp_peak, LevelMeter, MeterPair};
 pub use pair::{mixer_pair, stereo_pair_name, VolumePair, VolumePairEvent};
+pub use room_eq::RoomEqPanel;
 pub use scale::{
     scaled, scaled_px, window_scale, BASE_REM_PX, MIXER_DESIGN_HEIGHT, MIXER_DESIGN_WIDTH,
     UI_TEST_DESIGN_HEIGHT, UI_TEST_DESIGN_WIDTH,
