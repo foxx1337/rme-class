@@ -12,8 +12,8 @@ use rme_ucxii::{ECHO_TYPES, REVERB_TYPES};
 use crate::bind::{clamp_reverb_echo, ReverbEchoLive};
 use crate::scale::scaled_px;
 
-const BOX_WIDTH: Pixels = px(52.);
-const SLIDER_WIDTH: Pixels = px(88.);
+const BOX_WIDTH: Pixels = px(60.);
+const SLIDER_WIDTH: Pixels = px(80.);
 const LABEL_WIDTH: Pixels = px(78.);
 const BOX_GAP: Pixels = px(6.);
 const DROPDOWN_WIDTH: Pixels = px(148.);
@@ -484,6 +484,8 @@ impl ReverbEchoPanel {
         let signed = if axis > px(0.) { steps } else { -steps };
         let next = self.param(reverb_section, index).value + signed * spec.step;
         self.set_param(reverb_section, index, next, window, cx, true);
+        // Wheel always rewrites the box, even while it has focus. Same as VolumeFader.
+        self.write_param(reverb_section, index, window, cx);
         cx.stop_propagation();
     }
 

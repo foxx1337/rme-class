@@ -51,15 +51,18 @@ only for Envelope. Hold and Release are enabled for Envelope and Gated.
 Time and High Damp are enabled only for Space. Echo has Enabled, Type
 (Stereo Echo, Stereo Cross, Pong Echo), Delay 0.000…2.000 s, Feedback
 0…100, High Cut (Off, 16 kHz, 12 kHz, 8 kHz, 4 kHz, 2 kHz), Volume
-−65.0…+6.0 dB, and Width 0.00…1.00. Each slider has a numeric box.
-These controls follow the card after refresh.
+−65.0…+6.0 dB, and Width 0.00…1.00. Each slider has a numeric box
+60 px wide so five characters such as `-65.0` and `20000` fit. Wheel
+over the slider still updates the value and the box while the box has
+focus. These controls follow the card after refresh.
 
 Control Room sits under Echo in the same right-hand panel. It has Main Out,
 Mono, Mute Enable, Dim Reduction −65.0…0.0 dB, Dim, and Recall −65.0…0.0 dB.
 Main Out lists the ten stereo output pairs, then None. Pair labels use the
 device output names, such as Analog 1/2 and Phones 7/8. Dim Reduction and
-Recall each have a slider and a numeric box. These controls follow the card
-after refresh.
+Recall each have a slider and a 60 px numeric box. Wheel over the slider
+still updates the value and the box while the box has focus. These
+controls follow the card after refresh.
 
 Input and playback faders write mix sends to
 the selected Submix. Mix writes update the local mix model immediately.

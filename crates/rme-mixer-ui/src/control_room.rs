@@ -13,7 +13,7 @@ use crate::bind::{
 };
 use crate::scale::scaled_px;
 
-const BOX_WIDTH: Pixels = px(52.);
+const BOX_WIDTH: Pixels = px(60.);
 const SLIDER_WIDTH: Pixels = px(148.);
 const BOX_GAP: Pixels = px(6.);
 const DROPDOWN_WIDTH: Pixels = px(148.);
@@ -262,6 +262,8 @@ impl ControlRoomPanel {
         let signed = if axis > px(0.) { steps } else { -steps };
         let next = self.param(dim_reduction).value + signed * spec.step;
         self.set_param(dim_reduction, next, window, cx, true);
+        // Wheel always rewrites the box, even while it has focus. Same as VolumeFader.
+        self.write_param(dim_reduction, window, cx);
         cx.stop_propagation();
     }
 
