@@ -10,7 +10,9 @@ use rme_ucxii::{
     UcxiiState,
 };
 
-use crate::bind::{apply_saved_playback, apply_write, coalesce_writes, WriteOp};
+use crate::bind::{
+    apply_saved_output_mute, apply_saved_playback, apply_write, coalesce_writes, WriteOp,
+};
 use crate::config::MixerConfig;
 
 #[derive(Clone, Debug)]
@@ -118,6 +120,11 @@ fn run_host(
                     if let Err(err) = apply_saved_playback(&opened, &config) {
                         let _ = event_tx.send(HostEvent::Status(format!(
                             "Saved playback write failed: {err}"
+                        )));
+                    }
+                    if let Err(err) = apply_saved_output_mute(&opened, &config) {
+                        let _ = event_tx.send(HostEvent::Status(format!(
+                            "Saved output mute write failed: {err}"
                         )));
                     }
                     let snap = opened.snapshot();

@@ -6,6 +6,7 @@ use rme_ucxii::{
 };
 
 use crate::config::{MixerConfig, SavedRouting, SavedSend};
+use crate::db::{VolumeScale, MIX_NEG_INF_DB};
 use crate::live::{DynamicsValues, EqValues, SettingsValues, StripLive};
 use crate::settings::clamp_crossfeed;
 use crate::strip::StripCategory;
@@ -148,12 +149,13 @@ pub fn live_from_snapshot(
             let a = &snap.outputs[left];
             let b = &snap.outputs[right];
             live.stereo = a.stereo;
-            live.mute_l = a.mute;
-            live.mute_r = b.mute;
+            live.mute_l = a.mute || config.output_mute[left];
+            live.mute_r = b.mute || config.output_mute[right];
             live.solo_l = config.output_solo[left];
             live.solo_r = config.output_solo[right];
-            live.left_db = a.volume_db;
-            live.right_db = b.volume_db;
+            live.left_db = output_fader_db(live.mute_l, a.volume_db, config.output_unmute_db[left]);
+            live.right_db =
+                output_fader_db(live.mute_r, b.volume_db, config.output_unmute_db[right]);
             live.balance = a.pan;
             live.pan_l = a.pan;
             live.pan_r = b.pan;
@@ -400,16 +402,15 @@ pub fn writes_for_edit(
             push_output_mute_solo(left, before, after, config, &mut writes);
             if after.stereo {
                 if before.left_db != after.left_db {
-                    writes.push(set_f32(
-                        Control::OutputVolume,
-                        Target::Output(left),
+                    push_output_fader(
+                        left,
+                        right,
+                        true,
+                        after.mute_l,
                         after.left_db,
-                    ));
-                    writes.push(set_f32(
-                        Control::OutputVolume,
-                        Target::Output(right),
-                        after.left_db,
-                    ));
+                        config,
+                        &mut writes,
+                    );
                 }
                 if before.pan_l != after.pan_l {
                     writes.push(set_i32(
@@ -425,18 +426,26 @@ pub fn writes_for_edit(
                 }
             } else {
                 if before.left_db != after.left_db {
-                    writes.push(set_f32(
-                        Control::OutputVolume,
-                        Target::Output(left),
+                    push_output_fader(
+                        left,
+                        right,
+                        false,
+                        after.mute_l,
                         after.left_db,
-                    ));
+                        config,
+                        &mut writes,
+                    );
                 }
                 if before.right_db != after.right_db {
-                    writes.push(set_f32(
-                        Control::OutputVolume,
-                        Target::Output(right),
+                    push_output_fader(
+                        right,
+                        right,
+                        false,
+                        after.mute_r,
                         after.right_db,
-                    ));
+                        config,
+                        &mut writes,
+                    );
                 }
                 if before.pan_l != after.pan_l {
                     writes.push(set_i32(
@@ -632,28 +641,143 @@ fn push_output_mute_solo(
 ) {
     let right = left + 1;
     if before.mute_l != after.mute_l {
-        writes.push(set_bool(
-            Control::OutputMute,
-            Target::Output(left),
+        apply_output_mute(
+            left,
+            after.stereo,
             after.mute_l,
-        ));
-        if after.stereo {
-            writes.push(set_bool(
-                Control::OutputMute,
-                Target::Output(right),
-                after.mute_l,
-            ));
-        }
+            before.left_db,
+            if after.stereo {
+                before.left_db
+            } else {
+                before.right_db
+            },
+            config,
+            writes,
+        );
     }
     if !after.stereo && before.mute_r != after.mute_r {
-        writes.push(set_bool(
-            Control::OutputMute,
-            Target::Output(right),
+        apply_output_mute(
+            right,
+            false,
             after.mute_r,
-        ));
+            before.right_db,
+            before.right_db,
+            config,
+            writes,
+        );
     }
     config.output_solo[left as usize] = after.solo_l;
     config.output_solo[right as usize] = after.solo_r;
+}
+
+/// Save the heard level, silence with output volume `-inf`, and keep the mute bit as a flag.
+fn apply_output_mute(
+    channel: u8,
+    stereo: bool,
+    mute: bool,
+    left_db: f32,
+    right_db: f32,
+    config: &mut MixerConfig,
+    writes: &mut Vec<WriteOp>,
+) {
+    let right = channel + 1;
+    if mute {
+        remember_output_unmute(config, channel, left_db);
+        if stereo {
+            remember_output_unmute(config, right, right_db);
+        }
+        writes.push(set_f32(
+            Control::OutputVolume,
+            Target::Output(channel),
+            MIX_NEG_INF_DB,
+        ));
+        if stereo {
+            writes.push(set_f32(
+                Control::OutputVolume,
+                Target::Output(right),
+                MIX_NEG_INF_DB,
+            ));
+        }
+    } else {
+        writes.push(set_f32(
+            Control::OutputVolume,
+            Target::Output(channel),
+            output_card_db(config.output_unmute_db[channel as usize]),
+        ));
+        if stereo {
+            writes.push(set_f32(
+                Control::OutputVolume,
+                Target::Output(right),
+                output_card_db(config.output_unmute_db[right as usize]),
+            ));
+        }
+    }
+    writes.push(set_bool(Control::OutputMute, Target::Output(channel), mute));
+    if stereo {
+        writes.push(set_bool(Control::OutputMute, Target::Output(right), mute));
+    }
+    config.output_mute[channel as usize] = mute;
+    if stereo {
+        config.output_mute[right as usize] = mute;
+    }
+}
+
+fn push_output_fader(
+    channel: u8,
+    pair_right: u8,
+    stereo: bool,
+    muted: bool,
+    db: f32,
+    config: &mut MixerConfig,
+    writes: &mut Vec<WriteOp>,
+) {
+    if muted {
+        remember_output_unmute(config, channel, db);
+        if stereo {
+            remember_output_unmute(config, pair_right, db);
+        }
+        return;
+    }
+    writes.push(set_f32(
+        Control::OutputVolume,
+        Target::Output(channel),
+        output_card_db(db),
+    ));
+    if stereo {
+        writes.push(set_f32(
+            Control::OutputVolume,
+            Target::Output(pair_right),
+            output_card_db(db),
+        ));
+    }
+}
+
+fn remember_output_unmute(config: &mut MixerConfig, channel: u8, db: f32) {
+    let index = channel as usize;
+    if index >= config.output_unmute_db.len() {
+        return;
+    }
+    config.output_unmute_db[index] = output_card_db(db);
+}
+
+fn output_fader_db(muted: bool, card_db: f32, saved_db: f32) -> f32 {
+    if muted && output_is_neg_inf(card_db) {
+        saved_db
+    } else {
+        card_db
+    }
+}
+
+fn output_card_db(db: f32) -> f32 {
+    if output_is_neg_inf(db) {
+        MIX_NEG_INF_DB
+    } else {
+        db
+    }
+}
+
+fn output_is_neg_inf(db: f32) -> bool {
+    VolumeScale::mixer().is_neg_inf(db)
 }
 
 fn push_mix_faders(
@@ -1331,6 +1455,21 @@ pub fn apply_saved_playback(session: &Session, config: &MixerConfig) -> rme_ucxi
     for ch in 0..20u8 {
         if config.playback_mute[ch as usize] {
             session.set(Control::InputMute, Target::Playback(ch), Value::Bool(true))?;
+        }
+    }
+    Ok(())
+}
+
+/// Re-silence muted outputs after connect. Unmute still restores `output_unmute_db`.
+pub fn apply_saved_output_mute(session: &Session, config: &MixerConfig) -> rme_ucxii::Result<()> {
+    for ch in 0..20u8 {
+        if config.output_mute[ch as usize] {
+            session.set(
+                Control::OutputVolume,
+                Target::Output(ch),
+                Value::Float(MIX_NEG_INF_DB),
+            )?;
+            session.set(Control::OutputMute, Target::Output(ch), Value::Bool(true))?;
         }
     }
     Ok(())
@@ -2278,5 +2417,222 @@ mod tests {
         assert!(snap.playbacks[0].phase);
         assert!(snap.playbacks[0].ms_proc);
         session.close().unwrap();
+    }
+
+    fn output_volume_write(channel: u8, db: f32) -> WriteOp {
+        WriteOp::Set {
+            ctl: Control::OutputVolume,
+            target: Target::Output(channel),
+            value: Value::Float(db),
+        }
+    }
+
+    fn output_mute_write(channel: u8, mute: bool) -> WriteOp {
+        WriteOp::Set {
+            ctl: Control::OutputMute,
+            target: Target::Output(channel),
+            value: Value::Bool(mute),
+        }
+    }
+
+    fn stereo_output_snap(left: usize, db: f32) -> UcxiiState {
+        let mut snap = UcxiiState::new();
+        snap.mix.output_stereo[left] = true;
+        snap.mix.output_stereo[left + 1] = true;
+        snap.outputs[left].stereo = true;
+        snap.outputs[left + 1].stereo = true;
+        snap.outputs[left].volume_db = db;
+        snap.outputs[left + 1].volume_db = db;
+        snap
+    }
+
+    #[test]
+    fn output_mute_silences_with_volume_and_unmute_restores_it() {
+        for (pair, left) in [(0usize, 0u8), (3, 6), (9, 18)] {
+            let mut snap = stereo_output_snap(left as usize, -6.0);
+            let mut config = MixerConfig::default();
+            let before = live_from_snapshot(RowKind::Output, pair, &snap, &config);
+            assert!((before.left_db + 6.0).abs() < 0.05);
+
+            let mut muted = before.clone();
+            muted.mute_l = true;
+            muted.mute_r = true;
+            let mute_writes = writes_for_edit(
+                RowKind::Output,
+                pair,
+                &before,
+                &muted,
+                Some(&snap),
+                &mut config,
+            );
+            assert_eq!(
+                mute_writes,
+                vec![
+                    output_volume_write(left, -65.0),
+                    output_volume_write(left + 1, -65.0),
+                    output_mute_write(left, true),
+                    output_mute_write(left + 1, true),
+                ]
+            );
+            assert!(config.output_mute[left as usize]);
+            assert!(config.output_mute[left as usize + 1]);
+            assert!((config.output_unmute_db[left as usize] + 6.0).abs() < 0.05);
+            assert!((config.output_unmute_db[left as usize + 1] + 6.0).abs() < 0.05);
+
+            apply_writes_locally(&mut snap, &mute_writes);
+            let live = live_from_snapshot(RowKind::Output, pair, &snap, &config);
+            assert!(live.mute_l);
+            assert!((live.left_db + 6.0).abs() < 0.05);
+            assert!((snap.outputs[left as usize].volume_db + 65.0).abs() < 0.05);
+            assert!((snap.outputs[left as usize + 1].volume_db + 65.0).abs() < 0.05);
+
+            let mut unmuted = live.clone();
+            unmuted.mute_l = false;
+            unmuted.mute_r = false;
+            let unmute_writes = writes_for_edit(
+                RowKind::Output,
+                pair,
+                &live,
+                &unmuted,
+                Some(&snap),
+                &mut config,
+            );
+            assert_eq!(
+                unmute_writes,
+                vec![
+                    output_volume_write(left, -6.0),
+                    output_volume_write(left + 1, -6.0),
+                    output_mute_write(left, false),
+                    output_mute_write(left + 1, false),
+                ]
+            );
+            apply_writes_locally(&mut snap, &unmute_writes);
+            let live = live_from_snapshot(RowKind::Output, pair, &snap, &config);
+            assert!(!live.mute_l);
+            assert!((live.left_db + 6.0).abs() < 0.05);
+            assert!((snap.outputs[left as usize].volume_db + 6.0).abs() < 0.05);
+        }
+    }
+
+    #[test]
+    fn output_mute_survives_restart_from_saved_unmute_level() {
+        let mut snap = stereo_output_snap(6, -65.0);
+        snap.outputs[6].mute = true;
+        snap.outputs[7].mute = true;
+        let mut config = MixerConfig::default();
+        config.output_mute[6] = true;
+        config.output_mute[7] = true;
+        config.output_unmute_db[6] = -6.0;
+        config.output_unmute_db[7] = -6.0;
+        let live = live_from_snapshot(RowKind::Output, 3, &snap, &config);
+        assert!(live.mute_l);
+        assert!((live.left_db + 6.0).abs() < 0.05);
+
+        let mut unmuted = live.clone();
+        unmuted.mute_l = false;
+        unmuted.mute_r = false;
+        let writes = writes_for_edit(
+            RowKind::Output,
+            3,
+            &live,
+            &unmuted,
+            Some(&snap),
+            &mut config,
+        );
+        assert_eq!(
+            writes,
+            vec![
+                output_volume_write(6, -6.0),
+                output_volume_write(7, -6.0),
+                output_mute_write(6, false),
+                output_mute_write(7, false),
+            ]
+        );
+    }
+
+    #[test]
+    fn muted_output_fader_move_keeps_card_silent() {
+        let mut snap = stereo_output_snap(6, -6.0);
+        let mut config = MixerConfig::default();
+        let before = live_from_snapshot(RowKind::Output, 3, &snap, &config);
+        let mut muted = before.clone();
+        muted.mute_l = true;
+        muted.mute_r = true;
+        let mute_writes = writes_for_edit(
+            RowKind::Output,
+            3,
+            &before,
+            &muted,
+            Some(&snap),
+            &mut config,
+        );
+        apply_writes_locally(&mut snap, &mute_writes);
+        let live = live_from_snapshot(RowKind::Output, 3, &snap, &config);
+
+        let mut moved = live.clone();
+        moved.left_db = -12.0;
+        let writes = writes_for_edit(RowKind::Output, 3, &live, &moved, Some(&snap), &mut config);
+        assert!(writes.is_empty());
+        assert!((config.output_unmute_db[6] + 12.0).abs() < 0.05);
+        assert!((snap.outputs[6].volume_db + 65.0).abs() < 0.05);
+
+        let fake = FakeHandle::new();
+        fake.set_echo_writes(false);
+        let session = open_fake(fake.clone(), fast_opts()).expect("open fake");
+        session
+            .set(Control::OutputVolume, Target::Output(6), Value::Float(-6.0))
+            .unwrap();
+        session
+            .set(Control::OutputVolume, Target::Output(7), Value::Float(-6.0))
+            .unwrap();
+        fake.take_outgoing();
+        for write in &mute_writes {
+            apply_write(&session, write).unwrap();
+        }
+        let vol_l = rme_ucxii::ctl_to_reg(Control::OutputVolume, Target::Output(6)).unwrap();
+        let vol_r = rme_ucxii::ctl_to_reg(Control::OutputVolume, Target::Output(7)).unwrap();
+        let mute_l = rme_ucxii::ctl_to_reg(Control::OutputMute, Target::Output(6)).unwrap();
+        let mute_r = rme_ucxii::ctl_to_reg(Control::OutputMute, Target::Output(7)).unwrap();
+        let written = fake.written_registers();
+        let inf = (-650i16) as u16;
+        assert!(written
+            .iter()
+            .any(|(reg, val)| *reg == vol_l && *val == inf));
+        assert!(written
+            .iter()
+            .any(|(reg, val)| *reg == vol_r && *val == inf));
+        assert!(written.iter().any(|(reg, val)| *reg == mute_l && *val == 1));
+        assert!(written.iter().any(|(reg, val)| *reg == mute_r && *val == 1));
+        session.close().unwrap();
+    }
+
+    #[test]
+    fn mono_output_mute_silences_only_the_clicked_side() {
+        let mut snap = UcxiiState::new();
+        snap.outputs[0].stereo = false;
+        snap.outputs[1].stereo = false;
+        snap.outputs[0].volume_db = -6.0;
+        snap.outputs[1].volume_db = -9.0;
+        let mut config = MixerConfig::default();
+        config.output_stereo[0] = false;
+        let before = live_from_snapshot(RowKind::Output, 0, &snap, &config);
+        let mut after = before.clone();
+        after.stereo = false;
+        after.mute_r = true;
+        let writes = writes_for_edit(
+            RowKind::Output,
+            0,
+            &before,
+            &after,
+            Some(&snap),
+            &mut config,
+        );
+        assert_eq!(
+            writes,
+            vec![output_volume_write(1, -65.0), output_mute_write(1, true)]
+        );
+        assert!(!config.output_mute[0]);
+        assert!(config.output_mute[1]);
+        assert!((config.output_unmute_db[1] + 9.0).abs() < 0.05);
     }
 }

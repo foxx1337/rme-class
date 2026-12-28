@@ -20,6 +20,12 @@ pub struct MixerConfig {
     pub playback_solo: [bool; 20],
     pub output_solo: [bool; 20],
     pub playback_mute: [bool; 20],
+    /// Output M. The card volume is written to `-inf` while this is set.
+    #[serde(default)]
+    pub output_mute: [bool; 20],
+    /// Output volume to restore on unmute, including after restart.
+    #[serde(default = "output_unmute_unity")]
+    pub output_unmute_db: [f32; 20],
     /// Playback FX send in dB. The card does not return these registers.
     #[serde(default = "playback_fx_off")]
     pub playback_fx_db: [f32; 20],
@@ -110,6 +116,8 @@ impl Default for MixerConfig {
             playback_solo: [false; 20],
             output_solo: [false; 20],
             playback_mute: [false; 20],
+            output_mute: [false; 20],
+            output_unmute_db: output_unmute_unity(),
             playback_fx_db: playback_fx_off(),
             playback_phase: [false; 20],
             playback_ms_proc: [false; 10],
@@ -125,6 +133,10 @@ impl Default for MixerConfig {
 
 fn playback_fx_off() -> [f32; 20] {
     [-65.0; 20]
+}
+
+fn output_unmute_unity() -> [f32; 20] {
+    [0.0; 20]
 }
 
 /// `$XDG_CONFIG_HOME/rme-mixer/ui.toml`, or `~/.config/rme-mixer/ui.toml`.
@@ -169,6 +181,11 @@ pub fn save_to(path: &Path, config: &MixerConfig) -> io::Result<()> {
     let tmp = path.with_extension("toml.tmp");
     let mut stored = config.clone();
     for db in &mut stored.playback_fx_db {
+        if !db.is_finite() {
+            *db = -65.0;
+        }
+    }
+    for db in &mut stored.output_unmute_db {
         if !db.is_finite() {
             *db = -65.0;
         }
@@ -236,6 +253,27 @@ mod tests {
         std::fs::write(&path, stripped).unwrap();
         let loaded = load_from(&path).unwrap();
         assert!(!loaded.dark);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn output_mute_unmute_level_roundtrip() {
+        let dir = std::env::temp_dir().join(format!(
+            "rme-mixer-config-output-mute-{}",
+            std::process::id()
+        ));
+        let path = dir.join("ui.toml");
+        let mut config = MixerConfig::default();
+        config.output_mute[6] = true;
+        config.output_mute[7] = true;
+        config.output_unmute_db[6] = -6.0;
+        config.output_unmute_db[7] = -6.0;
+        save_to(&path, &config).unwrap();
+        let loaded = load_from(&path).unwrap();
+        assert!(loaded.output_mute[6]);
+        assert!(loaded.output_mute[7]);
+        assert_eq!(loaded.output_unmute_db[6], -6.0);
+        assert_eq!(loaded.output_unmute_db[7], -6.0);
         let _ = std::fs::remove_dir_all(dir);
     }
 
