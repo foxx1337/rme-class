@@ -10,7 +10,7 @@ use gpui_kit::*;
 use rme_ucxii::{MeterDemand, UcxiiState};
 
 use crate::bind::{
-    apply_mix_writes_locally, capture_routing, category_for, live_from_snapshot, pair_names,
+    apply_writes_locally, capture_routing, category_for, live_from_snapshot, pair_names,
     record_mix_writes, submix_labels, submix_output_index, submix_slot_for_output, writes_for_edit,
     RowKind, WriteOp,
 };
@@ -122,7 +122,7 @@ impl MixerApp {
             .as_ref()
             .and_then(|routing| routing.playback_sends())
             .is_some();
-        let host = SessionHost::start(config.routing.clone());
+        let host = SessionHost::start(config.clone());
         host.set_meter_demand(MeterDemand {
             channel_meters: true,
             ..Default::default()
@@ -264,7 +264,7 @@ impl MixerApp {
         self.strips[index].held = Some((live.clone(), Instant::now()));
         self.strips[index].last = live;
         if let Some(snap) = self.snapshot.as_mut() {
-            apply_mix_writes_locally(snap, &writes);
+            apply_writes_locally(snap, &writes);
         }
         if writes
             .iter()
@@ -279,12 +279,13 @@ impl MixerApp {
             record_mix_writes(&mut routing, self.snapshot.as_ref(), &writes);
             if !routing.is_empty() {
                 self.config.routing = Some(routing.clone());
-                self.host.set_routing(Some(routing));
+                self.host.set_config(self.config.clone());
                 self.persist_dirty = true;
             }
         }
         self.host.send_writes(writes);
         if self.config != config_before {
+            self.host.set_config(self.config.clone());
             self.persist_dirty = true;
         }
         cx.notify();
@@ -331,7 +332,7 @@ impl MixerApp {
         }
         if self.config.routing.as_ref() != Some(&next) {
             self.config.routing = Some(next.clone());
-            self.host.set_routing(Some(next));
+            self.host.set_config(self.config.clone());
             self.persist_dirty = true;
         }
     }

@@ -123,8 +123,8 @@ pub fn live_from_snapshot(
             let send_l = snap.mix_send(submix, MixSource::Playback(left as u8));
             let send_r = snap.mix_send(submix, MixSource::Playback(right as u8));
             live.stereo = config.playback_stereo[pair];
-            live.mute_l = config.playback_mute[left] || a.mute;
-            live.mute_r = config.playback_mute[right] || b.mute;
+            live.mute_l = a.mute || config.playback_mute[left];
+            live.mute_r = b.mute || config.playback_mute[right];
             live.solo_l = config.playback_solo[left];
             live.solo_r = config.playback_solo[right];
             live.left_db = send_l.db;
@@ -140,9 +140,9 @@ pub fn live_from_snapshot(
                 stereo,
                 a.width,
             );
-            live.settings_stereo = playback_settings(width);
-            live.settings_l = playback_settings(a.width);
-            live.settings_r = playback_settings(b.width);
+            live.settings_stereo = playback_settings(a, b, width);
+            live.settings_l = playback_settings(a, a, a.width);
+            live.settings_r = playback_settings(b, b, b.width);
         }
         RowKind::Output => {
             let a = &snap.outputs[left];
@@ -193,10 +193,21 @@ fn input_settings(
     }
 }
 
-fn playback_settings(width: i16) -> SettingsValues {
+fn playback_settings(
+    left: &rme_ucxii::PlaybackStrip,
+    right: &rme_ucxii::PlaybackStrip,
+    width: i16,
+) -> SettingsValues {
     SettingsValues {
         width,
-        fx_db: 0.0,
+        fx_db: if left.fx_send_db.is_finite() {
+            left.fx_send_db
+        } else {
+            f32::NEG_INFINITY
+        },
+        phase_l: left.phase,
+        phase_r: right.phase,
+        ms_proc: left.ms_proc,
         ..SettingsValues::default()
     }
 }
@@ -350,12 +361,14 @@ pub fn writes_for_edit(
         }
         RowKind::Playback => {
             if before.stereo != after.stereo {
+                writes.push(WriteOp::Set {
+                    ctl: Control::InputStereo,
+                    target: Target::Playback(left),
+                    value: Value::Bool(after.stereo),
+                });
                 config.playback_stereo[pair] = after.stereo;
             }
-            config.playback_mute[left as usize] = after.mute_l;
-            config.playback_mute[right as usize] = after.mute_r;
-            config.playback_solo[left as usize] = after.solo_l;
-            config.playback_solo[right as usize] = after.solo_r;
+            push_mute_solo_playback(left, before, after, config, &mut writes);
             push_mix_faders(
                 config.submix,
                 MixSource::Playback(left),
@@ -373,6 +386,7 @@ pub fn writes_for_edit(
                 submix_is_stereo(snap, config),
                 &mut writes,
             );
+            push_playback_settings(left, right, before, after, config, &mut writes);
         }
         RowKind::Output => {
             if before.stereo != after.stereo {
@@ -476,6 +490,137 @@ fn push_mute_solo_input(
     }
     config.input_solo[left as usize] = after.solo_l;
     config.input_solo[right as usize] = after.solo_r;
+}
+
+fn push_mute_solo_playback(
+    left: u8,
+    before: &StripLive,
+    after: &StripLive,
+    config: &mut MixerConfig,
+    writes: &mut Vec<WriteOp>,
+) {
+    let right = left + 1;
+    if before.mute_l != after.mute_l {
+        writes.push(set_bool(
+            Control::InputMute,
+            Target::Playback(left),
+            after.mute_l,
+        ));
+        if after.stereo {
+            writes.push(set_bool(
+                Control::InputMute,
+                Target::Playback(right),
+                after.mute_l,
+            ));
+        }
+    }
+    if !after.stereo && before.mute_r != after.mute_r {
+        writes.push(set_bool(
+            Control::InputMute,
+            Target::Playback(right),
+            after.mute_r,
+        ));
+    }
+    config.playback_mute[left as usize] = after.mute_l;
+    config.playback_mute[right as usize] = if after.stereo {
+        after.mute_l
+    } else {
+        after.mute_r
+    };
+    config.playback_solo[left as usize] = after.solo_l;
+    config.playback_solo[right as usize] = after.solo_r;
+}
+
+fn push_playback_settings(
+    left: u8,
+    right: u8,
+    before: &StripLive,
+    after: &StripLive,
+    config: &mut MixerConfig,
+    writes: &mut Vec<WriteOp>,
+) {
+    let (prev, next, target_r) = if after.stereo {
+        (&before.settings_stereo, &after.settings_stereo, right)
+    } else {
+        (&before.settings_l, &after.settings_l, left)
+    };
+    write_playback_settings(left, target_r, prev, next, after.stereo, writes);
+    if !after.stereo && before.settings_r != after.settings_r {
+        write_playback_settings(
+            right,
+            right,
+            &before.settings_r,
+            &after.settings_r,
+            false,
+            writes,
+        );
+    }
+    config.playback_fx_db[left as usize] = after.settings_l.fx_db;
+    config.playback_fx_db[right as usize] = if after.stereo {
+        after.settings_stereo.fx_db
+    } else {
+        after.settings_r.fx_db
+    };
+    config.playback_phase[left as usize] = if after.stereo {
+        after.settings_stereo.phase_l
+    } else {
+        after.settings_l.phase_l
+    };
+    config.playback_phase[right as usize] = if after.stereo {
+        after.settings_stereo.phase_r
+    } else {
+        after.settings_r.phase_l
+    };
+    config.playback_ms_proc[left as usize / 2] = if after.stereo {
+        after.settings_stereo.ms_proc
+    } else {
+        false
+    };
+}
+
+fn write_playback_settings(
+    left: u8,
+    right: u8,
+    before: &SettingsValues,
+    after: &SettingsValues,
+    stereo: bool,
+    writes: &mut Vec<WriteOp>,
+) {
+    if before.fx_db != after.fx_db {
+        writes.push(set_f32(
+            Control::InputFxSend,
+            Target::Playback(left),
+            after.fx_db,
+        ));
+        if stereo {
+            writes.push(set_f32(
+                Control::InputFxSend,
+                Target::Playback(right),
+                after.fx_db,
+            ));
+        }
+    }
+    if before.ms_proc != after.ms_proc {
+        writes.push(set_bool(
+            Control::InputMsProc,
+            Target::Playback(left),
+            after.ms_proc,
+        ));
+    }
+    if before.phase_l != after.phase_l {
+        writes.push(set_bool(
+            Control::InputPhase,
+            Target::Playback(left),
+            after.phase_l,
+        ));
+    }
+    if stereo && before.phase_r != after.phase_r {
+        writes.push(set_bool(
+            Control::InputPhase,
+            Target::Playback(right),
+            after.phase_r,
+        ));
+    }
 }
 
 fn push_output_mute_solo(
@@ -1154,6 +1299,43 @@ fn store_send(
     }
 }
 
+/// Restore playback stereo, phase, M/S, FX send, and mute. Mix routing is written separately.
+pub fn apply_saved_playback(session: &Session, config: &MixerConfig) -> rme_ucxii::Result<()> {
+    for pair in 0..10 {
+        session.set(
+            Control::InputStereo,
+            Target::Playback((pair * 2) as u8),
+            Value::Bool(config.playback_stereo[pair]),
+        )?;
+        session.set(
+            Control::InputMsProc,
+            Target::Playback((pair * 2) as u8),
+            Value::Bool(config.playback_ms_proc[pair]),
+        )?;
+    }
+    for ch in 0..20u8 {
+        session.set(
+            Control::InputPhase,
+            Target::Playback(ch),
+            Value::Bool(config.playback_phase[ch as usize]),
+        )?;
+        session.set(
+            Control::InputFxSend,
+            Target::Playback(ch),
+            Value::Float(config.playback_fx_db[ch as usize]),
+        )?;
+    }
+    if let Some(routing) = config.routing.as_ref() {
+        apply_saved_routing(session, routing)?;
+    }
+    for ch in 0..20u8 {
+        if config.playback_mute[ch as usize] {
+            session.set(Control::InputMute, Target::Playback(ch), Value::Bool(true))?;
+        }
+    }
+    Ok(())
+}
+
 /// Write saved mix sends to the card. Missing tables are left untouched.
 pub fn apply_saved_routing(session: &Session, routing: &SavedRouting) -> rme_ucxii::Result<()> {
     if let Some(table) = routing.input_sends() {
@@ -1203,16 +1385,82 @@ impl SavedSend {
 
 /// Apply mix writes to the local snapshot before the card write.
 pub fn apply_mix_writes_locally(snap: &mut UcxiiState, writes: &[WriteOp]) {
+    apply_writes_locally(snap, writes);
+}
+
+/// Apply control and mix writes to the local snapshot before the card write.
+pub fn apply_writes_locally(snap: &mut UcxiiState, writes: &[WriteOp]) {
     for write in writes {
-        let WriteOp::Mix {
-            output,
-            source,
-            send,
-        } = write
-        else {
-            continue;
-        };
-        apply_mix_write_locally(snap, *output, *source, *send);
+        match write {
+            WriteOp::Mix {
+                output,
+                source,
+                send,
+            } => apply_mix_write_locally(snap, *output, *source, *send),
+            WriteOp::Set { ctl, target, value } => {
+                apply_set_locally(snap, *ctl, *target, value);
+            }
+            WriteOp::Stereo {
+                output_bus,
+                pair,
+                stereo,
+            } => {
+                if *output_bus {
+                    let pair = (*pair as usize) & !1;
+                    if pair + 1 < OUTPUTS {
+                        snap.mix.output_stereo[pair] = *stereo;
+                        snap.mix.output_stereo[pair + 1] = *stereo;
+                    }
+                }
+            }
+        }
+    }
+    snap.rebuild_ui();
+}
+
+fn apply_set_locally(snap: &mut UcxiiState, ctl: Control, target: Target, value: &Value) {
+    match (ctl, target) {
+        (Control::InputMute, Target::Playback(i)) if (i as usize) < OUTPUTS => {
+            let mute = value.as_bool().unwrap_or(false);
+            let mut src = INPUTS + i as usize;
+            if snap.sources.stereo[src] && src & 1 == 1 {
+                src -= 1;
+            }
+            snap.sources.mute[src] = mute;
+            if snap.sources.stereo[src] && src + 1 < SOURCES {
+                snap.sources.mute[src + 1] = mute;
+            }
+        }
+        (Control::InputStereo, Target::Playback(i)) if (i as usize) < OUTPUTS => {
+            let stereo = value.as_bool().unwrap_or(true);
+            let pair = (i as usize) & !1;
+            snap.sources.stereo[INPUTS + pair] = stereo;
+            snap.sources.stereo[INPUTS + pair + 1] = stereo;
+        }
+        (Control::InputFxSend, Target::Playback(i)) if (i as usize) < OUTPUTS => {
+            if let Ok(db) = value.as_f32() {
+                snap.playbacks[i as usize].fx_send_db = db;
+            }
+        }
+        (Control::InputPhase, Target::Playback(i)) if (i as usize) < OUTPUTS => {
+            snap.sources.phase[INPUTS + i as usize] = value.as_bool().unwrap_or(false);
+        }
+        (Control::InputMsProc, Target::Playback(i)) if (i as usize) < OUTPUTS => {
+            let on = value.as_bool().unwrap_or(false);
+            let pair = (INPUTS + i as usize) & !1;
+            snap.sources.ms_proc[pair] = on;
+            if pair + 1 < SOURCES {
+                snap.sources.ms_proc[pair + 1] = on;
+            }
+        }
+        _ => {
+            if let (Ok(reg), Ok(raw)) = (
+                rme_ucxii::ctl_to_reg(ctl, target),
+                rme_ucxii::encode_ui_value(ctl, target, value),
+            ) {
+                snap.registers.insert(reg, raw as i16);
+            }
+        }
     }
 }
 
@@ -1297,12 +1545,13 @@ pub fn submix_slot_for_output(output: u8) -> usize {
 #[cfg(test)]
 mod tests {
     use super::{
-        apply_mix_writes_locally, apply_saved_routing, apply_write, capture_routing,
-        coalesce_writes, live_from_snapshot, record_mix_writes, submix_labels, submix_output_index,
-        submix_slot_for_output, writes_for_edit, RowKind, WriteOp,
+        apply_mix_writes_locally, apply_saved_routing, apply_write, apply_writes_locally,
+        capture_routing, coalesce_writes, live_from_snapshot, record_mix_writes, submix_labels,
+        submix_output_index, submix_slot_for_output, writes_for_edit, RowKind, WriteOp,
     };
     use crate::config::{MixerConfig, SavedRouting, SavedSend};
     use rme_ucxii::map::mix_level_reg;
+    use rme_ucxii::map::playback_fx_reg;
     use rme_ucxii::{
         open_fake, output_info, Control, FakeHandle, MixSource, SessionOptions, Target, UcxiiState,
         Value,
@@ -1872,6 +2121,162 @@ mod tests {
             .filter(|(reg, _)| (0x4000..0x4500).contains(reg))
             .count();
         assert_eq!(mix_writes, 0);
+        session.close().unwrap();
+    }
+
+    #[test]
+    fn playback_settings_read_snapshot_not_placeholders() {
+        let mut snap = UcxiiState::new();
+        snap.playbacks[0].fx_send_db = -12.0;
+        snap.playbacks[0].phase = true;
+        snap.playbacks[1].phase = true;
+        snap.playbacks[0].ms_proc = true;
+        snap.sources.phase[20] = true;
+        snap.sources.phase[21] = true;
+        snap.sources.ms_proc[20] = true;
+        let live = live_from_snapshot(RowKind::Playback, 0, &snap, &MixerConfig::default());
+        assert!((live.settings_stereo.fx_db + 12.0).abs() < 0.05);
+        assert!(live.settings_stereo.phase_l);
+        assert!(live.settings_stereo.phase_r);
+        assert!(live.settings_stereo.ms_proc);
+    }
+
+    #[test]
+    fn playback_mute_and_settings_write_the_card() {
+        let mut snap = UcxiiState::new();
+        snap.sources.stereo[20] = true;
+        snap.sources.stereo[21] = true;
+        snap.playbacks[0].stereo = true;
+        snap.mix.output_stereo[6] = true;
+        snap.mix.output_stereo[7] = true;
+        rme_ucxii::mix::set_level(
+            &mut snap.mix,
+            &snap.sources,
+            6,
+            20,
+            true,
+            &rme_ucxii::mix::Level {
+                vol: 1.0,
+                pan: 0,
+                width: 100,
+            },
+        );
+        snap.rebuild_ui();
+        let mut config = MixerConfig::default();
+        config.submix = 6;
+        config.playback_stereo[0] = true;
+        let before = live_from_snapshot(RowKind::Playback, 0, &snap, &config);
+
+        let mut muted = before.clone();
+        muted.mute_l = true;
+        muted.mute_r = true;
+        let mute_writes = writes_for_edit(
+            RowKind::Playback,
+            0,
+            &before,
+            &muted,
+            Some(&snap),
+            &mut config,
+        );
+        assert!(mute_writes.iter().any(|write| matches!(
+            write,
+            WriteOp::Set {
+                ctl: Control::InputMute,
+                target: Target::Playback(0),
+                value: Value::Bool(true),
+            }
+        )));
+
+        let mut settings = before.clone();
+        settings.settings_stereo.fx_db = -6.0;
+        settings.settings_stereo.phase_l = true;
+        settings.settings_stereo.phase_r = true;
+        settings.settings_stereo.ms_proc = true;
+        settings.settings_l = settings.settings_stereo.clone();
+        settings.settings_r = settings.settings_stereo.clone();
+        let writes = writes_for_edit(
+            RowKind::Playback,
+            0,
+            &before,
+            &settings,
+            Some(&snap),
+            &mut config,
+        );
+        assert!(writes.iter().any(|write| matches!(
+            write,
+            WriteOp::Set {
+                ctl: Control::InputFxSend,
+                target: Target::Playback(0),
+                value: Value::Float(db),
+            } if (*db + 6.0).abs() < 0.05
+        )));
+        assert!(writes.iter().any(|write| matches!(
+            write,
+            WriteOp::Set {
+                ctl: Control::InputPhase,
+                target: Target::Playback(0),
+                value: Value::Bool(true),
+            }
+        )));
+        assert!(writes.iter().any(|write| matches!(
+            write,
+            WriteOp::Set {
+                ctl: Control::InputMsProc,
+                target: Target::Playback(0),
+                value: Value::Bool(true),
+            }
+        )));
+
+        apply_writes_locally(&mut snap, &mute_writes);
+        let live = live_from_snapshot(RowKind::Playback, 0, &snap, &config);
+        assert!(live.mute_l);
+        let send = snap.mix_send(6, MixSource::Playback(0));
+        assert!((send.db - 0.0).abs() < 0.05);
+
+        let fake = FakeHandle::new();
+        fake.set_echo_writes(false);
+        let session = open_fake(fake.clone(), fast_opts()).expect("open fake");
+        session
+            .set_mix(
+                6,
+                MixSource::Playback(0),
+                rme_ucxii::MixSend {
+                    db: 0.0,
+                    pan: 0,
+                    width: 100,
+                },
+            )
+            .unwrap();
+        fake.take_outgoing();
+        for write in &mute_writes {
+            apply_write(&session, write).unwrap();
+        }
+        let phones = mix_level_reg(6, 20).unwrap();
+        assert!(
+            fake.written_registers()
+                .iter()
+                .any(|(reg, val)| *reg == phones && *val == 0),
+            "playback mute should clear the mix send"
+        );
+        session
+            .set(Control::InputMute, Target::Playback(0), Value::Bool(false))
+            .unwrap();
+        let restored = session.snapshot().mix_send(6, MixSource::Playback(0));
+        assert!((restored.db - 0.0).abs() < 0.05);
+
+        fake.take_outgoing();
+        for write in &writes {
+            apply_write(&session, write).unwrap();
+        }
+        let written = fake.written_registers();
+        let fx_l = playback_fx_reg(0, false).unwrap();
+        let fx_r = playback_fx_reg(1, true).unwrap();
+        assert!(written.iter().any(|(reg, _)| *reg == fx_l));
+        assert!(written.iter().any(|(reg, _)| *reg == fx_r));
+        let snap = session.snapshot();
+        assert!((snap.playbacks[0].fx_send_db + 6.0).abs() < 0.05);
+        assert!(snap.playbacks[0].phase);
+        assert!(snap.playbacks[0].ms_proc);
         session.close().unwrap();
     }
 }

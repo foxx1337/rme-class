@@ -20,6 +20,15 @@ pub struct MixerConfig {
     pub playback_solo: [bool; 20],
     pub output_solo: [bool; 20],
     pub playback_mute: [bool; 20],
+    /// Playback FX send in dB. The card does not return these registers.
+    #[serde(default = "playback_fx_off")]
+    pub playback_fx_db: [f32; 20],
+    /// Playback phase invert. Stored on the computer because the card does not report it.
+    #[serde(default)]
+    pub playback_phase: [bool; 20],
+    /// Playback M/S Proc. per stereo pair.
+    #[serde(default)]
+    pub playback_ms_proc: [bool; 10],
     /// Dark theme. Missing in older `ui.toml` files, which stay light.
     #[serde(default)]
     pub dark: bool,
@@ -101,6 +110,9 @@ impl Default for MixerConfig {
             playback_solo: [false; 20],
             output_solo: [false; 20],
             playback_mute: [false; 20],
+            playback_fx_db: playback_fx_off(),
+            playback_phase: [false; 20],
+            playback_ms_proc: [false; 10],
             dark: false,
             window_x: None,
             window_y: None,
@@ -109,6 +121,10 @@ impl Default for MixerConfig {
             routing: None,
         }
     }
+}
+
+fn playback_fx_off() -> [f32; 20] {
+    [-65.0; 20]
 }
 
 /// `$XDG_CONFIG_HOME/rme-mixer/ui.toml`, or `~/.config/rme-mixer/ui.toml`.
@@ -151,7 +167,13 @@ pub fn save_to(path: &Path, config: &MixerConfig) -> io::Result<()> {
         fs::create_dir_all(dir)?;
     }
     let tmp = path.with_extension("toml.tmp");
-    let text = toml::to_string_pretty(config)
+    let mut stored = config.clone();
+    for db in &mut stored.playback_fx_db {
+        if !db.is_finite() {
+            *db = -65.0;
+        }
+    }
+    let text = toml::to_string_pretty(&stored)
         .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err.to_string()))?;
     fs::write(&tmp, text)?;
     fs::rename(tmp, path)?;

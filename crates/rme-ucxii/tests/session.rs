@@ -242,6 +242,67 @@ fn stale_dynamics_read_does_not_clear_local_toggle() {
 }
 
 #[test]
+fn playback_mute_clears_sends_and_unmute_restores_them() {
+    let fake = FakeHandle::new();
+    fake.set_echo_writes(false);
+    let session = open_fake(fake.clone(), fast_opts()).expect("open fake");
+    session
+        .set_mix(
+            6,
+            MixSource::Playback(0),
+            MixSend {
+                db: 0.0,
+                pan: 0,
+                width: 100,
+            },
+        )
+        .unwrap();
+    session
+        .set(Control::InputMute, Target::Playback(0), Value::Bool(true))
+        .unwrap();
+    assert!(session.snapshot().playbacks[0].mute);
+    let muted = fake.written_registers();
+    let phones = rme_ucxii::map::mix_level_reg(6, 20).unwrap();
+    assert!(muted.iter().any(|(reg, val)| *reg == phones && *val == 0));
+    session
+        .set(Control::InputMute, Target::Playback(0), Value::Bool(false))
+        .unwrap();
+    assert!(!session.snapshot().playbacks[0].mute);
+    let send = session.snapshot().mix_send(6, MixSource::Playback(0));
+    assert!((send.db - 0.0).abs() < 0.05);
+    session.close().unwrap();
+}
+
+#[test]
+fn playback_fx_phase_and_ms_update_snapshot_before_echo() {
+    let fake = FakeHandle::new();
+    fake.set_echo_writes(false);
+    let session = open_fake(fake.clone(), fast_opts()).expect("open fake");
+    session
+        .set(
+            Control::InputFxSend,
+            Target::Playback(0),
+            Value::Float(-9.0),
+        )
+        .unwrap();
+    session
+        .set(Control::InputPhase, Target::Playback(0), Value::Bool(true))
+        .unwrap();
+    session
+        .set(Control::InputMsProc, Target::Playback(0), Value::Bool(true))
+        .unwrap();
+    let snap = session.snapshot();
+    assert!((snap.playbacks[0].fx_send_db + 9.0).abs() < 0.05);
+    assert!(snap.playbacks[0].phase);
+    assert!(snap.playbacks[0].ms_proc);
+    let written = fake.written_registers();
+    assert!(written
+        .iter()
+        .any(|(reg, _)| *reg == rme_ucxii::map::playback_fx_reg(0, false).unwrap()));
+    session.close().unwrap();
+}
+
+#[test]
 fn set_input_toggles_and_reflevel_update_snapshot_before_echo() {
     let fake = FakeHandle::new();
     fake.set_echo_writes(false);

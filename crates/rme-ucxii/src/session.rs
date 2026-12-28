@@ -9,10 +9,10 @@ use crate::alsa_midi;
 use crate::convert::{clamp_pan, encode_ui_value, Value};
 use crate::error::{Error, Result};
 use crate::map::{
-    ctl_to_reg, mix_level_reg, mix_reg, Control, Target, HEARTBEAT_REG, INPUTS, OUTPUTS,
-    REFRESH_REG, REFRESH_VALUE, SOURCES,
+    ctl_to_reg, mix_level_reg, mix_reg, playback_fx_reg, Control, Target, HEARTBEAT_REG, INPUTS,
+    OUTPUTS, REFRESH_REG, REFRESH_VALUE, SOURCES,
 };
-use crate::mix::{db_to_linear, pack_mix_level, set_level, Level, MixSend};
+use crate::mix::{db_to_linear, hardware_mix_gain, pack_mix_level, set_level, Level, MixSend};
 use crate::state::{
     pack_name, ConnectionState, DurecCommand, Event, MeterDemand, MixSource, RestoreHint,
     UcxiiState,
@@ -750,28 +750,45 @@ fn do_set(
     pending: &mut Vec<(u16, i16, Instant)>,
 ) -> Result<()> {
     if ctl == Control::InputMute {
-        let raw = encode_ui_value(ctl, target, value)?;
-        let reg = ctl_to_reg(ctl, target)?;
-        store_local_register(shared, reg, raw);
+        let mute = value.as_bool()?;
         let src = match target {
             Target::Input(i) => i as usize,
-            Target::Playback(i) => INPUTS + i as usize,
+            Target::Playback(i) if (i as usize) < OUTPUTS => INPUTS + i as usize,
             _ => return Err(Error::InvalidControl),
         };
-        let mix_writes = mute_input_matrix_local(shared, src, raw != 0)?;
-        write_reg(transport, reg, raw)?;
-        note_pending(pending, reg, raw);
+        if let Target::Input(_) = target {
+            let raw = encode_ui_value(ctl, target, value)?;
+            let reg = ctl_to_reg(ctl, target)?;
+            store_local_register(shared, reg, raw);
+            write_reg(transport, reg, raw)?;
+            note_pending(pending, reg, raw);
+        }
+        let mix_writes = mute_input_matrix_local(shared, src, mute)?;
         write_mute_matrix(transport, pending, mix_writes)?;
+        if src >= INPUTS {
+            write_playback_fx_for_source(transport, shared, pending, src)?;
+        }
         return Ok(());
     }
+    if matches!(
+        (ctl, target),
+        (
+            Control::InputFxSend | Control::InputPhase | Control::InputMsProc,
+            Target::Playback(_)
+        )
+    ) {
+        return do_set_playback_channel(transport, shared, ctl, target, value, pending);
+    }
     if ctl == Control::InputStereo {
+        if let Target::Playback(i) = target {
+            return do_set_playback_stereo(shared, i & !1, value.as_bool()?);
+        }
         return do_set_stereo(
             transport,
             shared,
             false,
             match target {
                 Target::Input(i) => i & !1,
-                Target::Playback(i) => i & !1,
                 _ => return Err(Error::InvalidControl),
             },
             value.as_bool()?,
@@ -819,13 +836,23 @@ fn mute_input_matrix_local(
     let mut writes = Vec::new();
     for out in 0..OUTPUTS {
         let g0 = st.mix.cells[out][src];
-        if g0 > 0.0 {
-            writes.push((out as u8, src as u8, if mute { 0.0 } else { g0 }));
+        if g0.abs() > 0.0 {
+            let gain = if mute {
+                0.0
+            } else {
+                hardware_mix_gain(&st.mix, &st.sources, out, src)
+            };
+            writes.push((out as u8, src as u8, gain));
         }
         if stereo && src + 1 < SOURCES {
             let g1 = st.mix.cells[out][src + 1];
-            if g1 > 0.0 {
-                writes.push((out as u8, (src + 1) as u8, if mute { 0.0 } else { g1 }));
+            if g1.abs() > 0.0 {
+                let gain = if mute {
+                    0.0
+                } else {
+                    hardware_mix_gain(&st.mix, &st.sources, out, src + 1)
+                };
+                writes.push((out as u8, (src + 1) as u8, gain));
             }
         }
     }
@@ -886,6 +913,10 @@ fn do_set_mix(
         };
         let flags = st.sources.clone();
         let w = set_level(&mut st.mix, &flags, out, in_src, true, &level);
+        let mut levels = w.levels;
+        if in_src >= INPUTS {
+            levels = playback_hardware_writes(&st, out, in_src);
+        }
         let mut db_pan = Vec::new();
         // Report dB/pan on MIX registers for hardware inputs only.
         let report_src = in_src;
@@ -896,7 +927,7 @@ fn do_set_mix(
             }
         }
         st.rebuild_ui();
-        (w.levels, db_pan)
+        (levels, db_pan)
     };
 
     for (out, s, lin) in level_writes {
@@ -913,6 +944,210 @@ fn do_set_mix(
         let pan = ((send.pan as u16) & 0x7fff) | 0x8000;
         write_reg(transport, reg, pan)?;
         note_pending(pending, reg, pan);
+    }
+    Ok(())
+}
+
+fn playback_hardware_writes(
+    st: &crate::state::UcxiiState,
+    output: usize,
+    src: usize,
+) -> Vec<(u8, u8, f32)> {
+    let mut out = output;
+    if st.mix.output_stereo[out] && out & 1 == 1 {
+        out -= 1;
+    }
+    let mut in_src = src;
+    if st.sources.stereo[in_src] && in_src & 1 == 1 {
+        in_src -= 1;
+    }
+    let stereo_src = st.sources.stereo[in_src];
+    let stereo_out = st.mix.output_stereo[out];
+    let outs = if stereo_out { 2 } else { 1 };
+    let srcs = if stereo_src { 2 } else { 1 };
+    let mut writes = Vec::new();
+    for o in 0..outs {
+        for s in 0..srcs {
+            let output = out + o;
+            let source = in_src + s;
+            if output < OUTPUTS && source < SOURCES {
+                writes.push((
+                    output as u8,
+                    source as u8,
+                    hardware_mix_gain(&st.mix, &st.sources, output, source),
+                ));
+            }
+        }
+    }
+    writes
+}
+
+fn rewrite_playback_mix(
+    transport: &mut dyn MidiTransport,
+    shared: &Shared,
+    pending: &mut Vec<(u16, i16, Instant)>,
+    src: usize,
+) -> Result<()> {
+    let writes = {
+        let st = shared.state.lock().unwrap();
+        let mut writes = Vec::new();
+        let pair = src & !1;
+        let srcs = if st.sources.stereo[pair] { 2 } else { 1 };
+        for out in 0..OUTPUTS {
+            for s in 0..srcs {
+                let source = pair + s;
+                if source < SOURCES {
+                    writes.push((
+                        out as u8,
+                        source as u8,
+                        hardware_mix_gain(&st.mix, &st.sources, out, source),
+                    ));
+                }
+            }
+        }
+        writes
+    };
+    write_mute_matrix(transport, pending, writes)
+}
+
+fn playback_fx_gain(st: &crate::state::UcxiiState, playback: usize, right_fx: bool) -> f32 {
+    if playback >= OUTPUTS {
+        return 0.0;
+    }
+    if st.sources.mute[INPUTS + playback] {
+        return 0.0;
+    }
+    let stereo = st.sources.stereo[INPUTS + playback];
+    let pair = playback & !1;
+    let send_ch = if stereo { pair } else { playback };
+    let db = st.playbacks[send_ch].fx_send_db;
+    let mut gain = db_to_linear(db);
+    if stereo {
+        let left = playback == pair;
+        if left == right_fx {
+            gain = 0.0;
+        }
+    }
+    if st.sources.phase[INPUTS + playback] {
+        gain = -gain;
+    }
+    gain
+}
+
+fn write_playback_fx_channel(
+    transport: &mut dyn MidiTransport,
+    shared: &Shared,
+    pending: &mut Vec<(u16, i16, Instant)>,
+    playback: u8,
+) -> Result<()> {
+    let (left, right) = {
+        let st = shared.state.lock().unwrap();
+        (
+            playback_fx_gain(&st, playback as usize, false),
+            playback_fx_gain(&st, playback as usize, true),
+        )
+    };
+    for (is_right, gain) in [(false, left), (true, right)] {
+        let reg = playback_fx_reg(playback, is_right)?;
+        let raw = pack_mix_level(gain);
+        {
+            let mut st = shared.state.lock().unwrap();
+            st.registers.insert(reg, raw as i16);
+        }
+        write_reg(transport, reg, raw)?;
+        note_pending(pending, reg, raw);
+    }
+    Ok(())
+}
+
+fn write_playback_fx_for_source(
+    transport: &mut dyn MidiTransport,
+    shared: &Shared,
+    pending: &mut Vec<(u16, i16, Instant)>,
+    src: usize,
+) -> Result<()> {
+    if src < INPUTS {
+        return Ok(());
+    }
+    let playback = (src - INPUTS) as u8;
+    write_playback_fx_channel(transport, shared, pending, playback)?;
+    let stereo = {
+        let st = shared.state.lock().unwrap();
+        st.sources.stereo[src & !1]
+    };
+    if stereo {
+        write_playback_fx_channel(transport, shared, pending, playback ^ 1)?;
+    }
+    Ok(())
+}
+
+fn do_set_playback_stereo(shared: &Shared, pair: u8, stereo: bool) -> Result<()> {
+    if pair as usize + 1 >= OUTPUTS {
+        return Err(Error::InvalidIndex);
+    }
+    let mut st = shared.state.lock().unwrap();
+    let base = INPUTS + pair as usize;
+    st.sources.stereo[base] = stereo;
+    st.sources.stereo[base + 1] = stereo;
+    st.rebuild_ui();
+    Ok(())
+}
+
+fn do_set_playback_channel(
+    transport: &mut dyn MidiTransport,
+    shared: &Shared,
+    ctl: Control,
+    target: Target,
+    value: &Value,
+    pending: &mut Vec<(u16, i16, Instant)>,
+) -> Result<()> {
+    let Target::Playback(i) = target else {
+        return Err(Error::InvalidControl);
+    };
+    if i as usize >= OUTPUTS {
+        return Err(Error::InvalidIndex);
+    }
+    let src = INPUTS + i as usize;
+    match ctl {
+        Control::InputFxSend => {
+            let db = value.as_f32()?;
+            {
+                let mut st = shared.state.lock().unwrap();
+                st.playbacks[i as usize].fx_send_db = db;
+                if st.sources.stereo[src] {
+                    let other = (i ^ 1) as usize;
+                    if other < OUTPUTS {
+                        st.playbacks[other].fx_send_db = db;
+                    }
+                }
+                st.rebuild_ui();
+            }
+            write_playback_fx_for_source(transport, shared, pending, src)?;
+        }
+        Control::InputPhase => {
+            let on = value.as_bool()?;
+            {
+                let mut st = shared.state.lock().unwrap();
+                st.sources.phase[src] = on;
+                st.rebuild_ui();
+            }
+            rewrite_playback_mix(transport, shared, pending, src)?;
+            write_playback_fx_channel(transport, shared, pending, i)?;
+        }
+        Control::InputMsProc => {
+            let on = value.as_bool()?;
+            {
+                let mut st = shared.state.lock().unwrap();
+                let pair = src & !1;
+                st.sources.ms_proc[pair] = on;
+                if pair + 1 < SOURCES {
+                    st.sources.ms_proc[pair + 1] = on;
+                }
+                st.rebuild_ui();
+            }
+            rewrite_playback_mix(transport, shared, pending, src)?;
+        }
+        _ => return Err(Error::InvalidControl),
     }
     Ok(())
 }
@@ -949,16 +1184,7 @@ fn do_set_stereo(
         }
     } else {
         if pair as usize + 1 >= INPUTS {
-            // playback pairs live at INPUTS+
-            let base = INPUTS + pair as usize;
-            if pair as usize + 1 >= OUTPUTS {
-                return Err(Error::InvalidIndex);
-            }
-            let mut st = shared.state.lock().unwrap();
-            st.sources.stereo[base] = stereo;
-            st.sources.stereo[base + 1] = stereo;
-            st.rebuild_ui();
-            return Ok(());
+            return Err(Error::InvalidIndex);
         }
         let mut regs = [0u16; 2];
         for i in 0..2 {
@@ -1038,7 +1264,10 @@ fn note_pending(pending: &mut Vec<(u16, i16, Instant)>, reg: u16, raw: u16) {
 }
 
 fn stale_pending_read(pending: &mut Vec<(u16, i16, Instant)>, reg: u16, val: i16) -> bool {
-    if let Some((_, expected, _)) = pending.iter().find(|(pending_reg, _, _)| *pending_reg == reg) {
+    if let Some((_, expected, _)) = pending
+        .iter()
+        .find(|(pending_reg, _, _)| *pending_reg == reg)
+    {
         if *expected != val {
             return true;
         }

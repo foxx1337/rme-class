@@ -168,6 +168,9 @@ pub enum Event {
 pub struct RestoreHint {
     pub playback_stereo: Option<[bool; OUTPUTS]>,
     pub playback_mute: Option<[bool; OUTPUTS]>,
+    pub playback_phase: Option<[bool; OUTPUTS]>,
+    pub playback_ms_proc: Option<[bool; OUTPUTS]>,
+    pub playback_fx_send_db: Option<[f32; OUTPUTS]>,
     pub widths: Option<[i16; SOURCES]>,
     pub input_names: Option<[String; INPUTS]>,
     pub output_names: Option<[String; OUTPUTS]>,
@@ -293,13 +296,17 @@ impl Default for OutputStrip {
     }
 }
 
-/// Playback strip. Stereo, mute, and width are local-only.
+/// Playback strip. Stereo, mute, width, FX send, phase, and M/S are local-only.
+/// The card does not return playback mix, FX send, phase, or M/S.
 #[derive(Clone, Debug)]
 pub struct PlaybackStrip {
     pub index: u8,
     pub mute: bool,
     pub stereo: bool,
     pub width: i16,
+    pub phase: bool,
+    pub ms_proc: bool,
+    pub fx_send_db: f32,
 }
 
 impl Default for PlaybackStrip {
@@ -309,6 +316,9 @@ impl Default for PlaybackStrip {
             mute: false,
             stereo: true,
             width: 100,
+            phase: false,
+            ms_proc: false,
+            fx_send_db: f32::NEG_INFINITY,
         }
     }
 }
@@ -631,6 +641,21 @@ impl UcxiiState {
                 self.sources.mute[INPUTS + i] = mute[i];
             }
         }
+        if let Some(phase) = hint.playback_phase {
+            for i in 0..OUTPUTS {
+                self.sources.phase[INPUTS + i] = phase[i];
+            }
+        }
+        if let Some(ms_proc) = hint.playback_ms_proc {
+            for i in 0..OUTPUTS {
+                self.sources.ms_proc[INPUTS + i] = ms_proc[i];
+            }
+        }
+        if let Some(fx) = hint.playback_fx_send_db {
+            for i in 0..OUTPUTS {
+                self.playbacks[i].fx_send_db = fx[i];
+            }
+        }
         if let Some(widths) = hint.widths {
             self.sources.width = widths;
         }
@@ -776,11 +801,15 @@ impl UcxiiState {
                 volume_cal_db: self.ctl_scaled(Control::OutputVolumeCal, target),
                 fx: self.read_fx(target),
             };
+            let fx_send_db = self.playbacks[o].fx_send_db;
             self.playbacks[o] = PlaybackStrip {
                 index: o as u8,
                 mute: self.sources.mute[INPUTS + o],
                 stereo: self.sources.stereo[INPUTS + o],
                 width: self.sources.width[INPUTS + o],
+                phase: self.sources.phase[INPUTS + o],
+                ms_proc: self.sources.ms_proc[INPUTS + o],
+                fx_send_db,
             };
             for s in 0..SOURCES {
                 let source = if s < INPUTS {

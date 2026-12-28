@@ -57,18 +57,57 @@ pub fn linear_to_db(vol: f32) -> f32 {
 }
 
 /// Pack a linear mix gain into the MIX_LEVEL register payload.
+/// Negative gain inverts playback phase. Zero stays off.
 pub fn pack_mix_level(level: f32) -> u16 {
-    let mut val = (level * 0x8000 as f32).round() as i32;
-    if val < 0 {
-        val = 0;
+    if level == 0.0 || !level.is_finite() {
+        return 0;
     }
+    let sign = if level < 0.0 { -1 } else { 1 };
+    let mut val = (level.abs() * 0x8000 as f32).round() as i32;
     if val > 0x10000 {
         val = 0x10000;
     }
     if val > 0x4000 {
         val = (val >> 3) - 0x8000;
     }
-    val as u16
+    let packed = val as u16;
+    if sign < 0 {
+        let low = packed & 0x7fff;
+        let neg = (!low).wrapping_add(1) & 0x7fff;
+        (packed & 0x8000) | neg
+    } else {
+        packed
+    }
+}
+
+const MS_SCALE: f32 = std::f32::consts::FRAC_1_SQRT_2;
+
+/// Hardware MIX_LEVEL gain for one cell. Playback M/S and phase are applied here.
+/// The stored matrix stays the logical send so faders keep the unmuted level.
+pub fn hardware_mix_gain(matrix: &MixMatrix, flags: &SourceFlags, out: usize, src: usize) -> f32 {
+    if out >= OUTPUTS || src >= SOURCES {
+        return 0.0;
+    }
+    if flags.mute[src] {
+        return 0.0;
+    }
+    let mut gain = matrix.cells[out][src];
+    if src >= INPUTS {
+        let pair = src & !1;
+        if flags.stereo[pair] && flags.ms_proc[pair] && pair + 1 < SOURCES {
+            let left = matrix.cells[out][pair];
+            let right = matrix.cells[out][pair + 1];
+            gain = if src == pair {
+                (left + right) * MS_SCALE
+            } else {
+                (left - right) * MS_SCALE
+            };
+        }
+        if flags.phase[src] {
+            gain = -gain;
+        }
+    }
+    gain
 }
 
 /// Per-source stereo/mute/width, length 40 (inputs then playbacks).
@@ -77,6 +116,10 @@ pub struct SourceFlags {
     pub stereo: [bool; SOURCES],
     pub mute: [bool; SOURCES],
     pub width: [i16; SOURCES],
+    /// Playback phase invert. Applied as a negative MIX_LEVEL gain.
+    pub phase: [bool; SOURCES],
+    /// Playback M/S processing on a stereo pair. Applied to mix coefficients.
+    pub ms_proc: [bool; SOURCES],
 }
 
 impl Default for SourceFlags {
@@ -89,6 +132,8 @@ impl Default for SourceFlags {
             stereo,
             mute: [false; SOURCES],
             width: [100; SOURCES],
+            phase: [false; SOURCES],
+            ms_proc: [false; SOURCES],
         }
     }
 }
@@ -373,6 +418,28 @@ mod tests {
         assert_eq!(unity, ((0x8000 >> 3) - 0x8000) as u16);
         let half = pack_mix_level(0.5);
         assert_eq!(half, 0x4000);
+        assert_eq!(pack_mix_level(-1.0), 0xf000);
+        assert_eq!(pack_mix_level(-0.25), 0x6000);
+    }
+
+    #[test]
+    fn playback_ms_and_phase_change_hardware_gain() {
+        let mut matrix = MixMatrix::default();
+        let mut flags = SourceFlags::default();
+        flags.stereo[20] = true;
+        flags.stereo[21] = true;
+        matrix.cells[0][20] = 1.0;
+        matrix.cells[0][21] = 0.0;
+        flags.ms_proc[20] = true;
+        flags.ms_proc[21] = true;
+        let left = hardware_mix_gain(&matrix, &flags, 0, 20);
+        let right = hardware_mix_gain(&matrix, &flags, 0, 21);
+        assert!((left - std::f32::consts::FRAC_1_SQRT_2).abs() < 1e-5);
+        assert!((right - std::f32::consts::FRAC_1_SQRT_2).abs() < 1e-5);
+        flags.phase[20] = true;
+        assert!(hardware_mix_gain(&matrix, &flags, 0, 20) < 0.0);
+        flags.mute[20] = true;
+        assert_eq!(hardware_mix_gain(&matrix, &flags, 0, 20), 0.0);
     }
 
     #[test]

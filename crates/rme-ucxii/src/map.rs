@@ -1143,6 +1143,16 @@ pub fn mix_reg(out: u8, input: u8) -> Result<u16> {
     Ok(0x2000 | ((out as u16) << 6) | input as u16)
 }
 
+/// Playback FX send into the left or right FX mixer.
+/// Mixers 30 and 31: `0x47A0 + playback` and `0x47E0 + playback`.
+pub fn playback_fx_reg(playback: u8, right: bool) -> Result<u16> {
+    if playback as usize >= OUTPUTS {
+        return Err(Error::InvalidIndex);
+    }
+    let base = if right { 0x47e0 } else { 0x47a0 };
+    Ok(base + playback as u16)
+}
+
 /// Mix linear write: playback sources remapped with `idx += 0x20 - 20`.
 pub fn mix_level_reg(out: u8, source: u8) -> Result<u16> {
     if out as usize >= OUTPUTS || source as usize >= SOURCES {
@@ -1278,6 +1288,10 @@ mod tests {
         // playback 0 -> source 20 -> idx 0x20
         assert_eq!(mix_level_reg(0, 20).unwrap(), 0x4000 | 0x20);
         assert_eq!(mix_level_reg(3, 4).unwrap(), 0x4000 | (3 << 6) | 4);
+        assert_eq!(playback_fx_reg(0, false).unwrap(), 0x47a0);
+        assert_eq!(playback_fx_reg(0, true).unwrap(), 0x47e0);
+        assert_eq!(playback_fx_reg(19, false).unwrap(), 0x47b3);
+        assert_eq!(playback_fx_reg(19, true).unwrap(), 0x47f3);
     }
 
     #[test]

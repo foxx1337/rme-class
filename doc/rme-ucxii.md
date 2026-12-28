@@ -40,8 +40,8 @@ prints the typed snapshot.
   sound card. Hardware tests run only when `RME_UCXII_MIDI=1`.
 - Hardware is the source of truth for mapped registers. The session keeps a
   full shadow plus local-only fields the dump does not restore: playback
-  stereo, mute, width, and channel names. `RestoreHint` is reapplied after
-  every refresh dump.
+  stereo, mute, width, FX send, phase, M/S Proc., and channel names.
+  `RestoreHint` is reapplied after every refresh dump.
 - `Session::snapshot()` exposes typed input, output, and playback strips, mix
   sends in UI units, and converted globals. The raw register map stays
   available.
@@ -180,6 +180,12 @@ One sub-id 0 packet per register. Examples:
 
 Playback mix sources use `MIX_LEVEL` with index remapped by `idx += 0x20 - 20`.
 Incoming mix reports use the `0x2000` dB/pan space, hardware inputs only.
+Playback mute has no channel register: mute clears that source’s mix sends and
+FX sends, and unmute restores the saved levels. Playback FX send is the mix
+slot `0x47A0 + channel` (left) and `0x47E0 + channel` (right), packed like
+`MIX_LEVEL`. Playback phase invert writes a negative mix and FX-send gain.
+Playback M/S Proc. is applied to the stereo pair’s mix coefficients. The card
+does not return playback mix, FX send, phase, or M/S.
 
 ### Heartbeat
 

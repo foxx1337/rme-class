@@ -10,8 +10,8 @@ use rme_ucxii::{
     UcxiiState,
 };
 
-use crate::bind::{apply_saved_routing, apply_write, coalesce_writes, WriteOp};
-use crate::config::SavedRouting;
+use crate::bind::{apply_saved_playback, apply_write, coalesce_writes, WriteOp};
+use crate::config::MixerConfig;
 
 #[derive(Clone, Debug)]
 pub enum HostEvent {
@@ -29,36 +29,36 @@ pub struct SessionHost {
     events: Receiver<HostEvent>,
     pending_writes: Arc<Mutex<Vec<WriteOp>>>,
     pending_meter: Arc<Mutex<Option<MeterDemand>>>,
-    saved_routing: Arc<Mutex<Option<SavedRouting>>>,
+    saved_config: Arc<Mutex<MixerConfig>>,
     thread: Option<JoinHandle<()>>,
 }
 
 impl SessionHost {
-    pub fn start(routing: Option<SavedRouting>) -> Self {
+    pub fn start(config: MixerConfig) -> Self {
         let (cmd_tx, cmd_rx) = mpsc::channel();
         let (event_tx, event_rx) = mpsc::channel();
         let pending_writes = Arc::new(Mutex::new(Vec::new()));
         let pending_meter = Arc::new(Mutex::new(None));
-        let saved_routing = Arc::new(Mutex::new(routing));
+        let saved_config = Arc::new(Mutex::new(config));
         let writes = pending_writes.clone();
         let meter = pending_meter.clone();
-        let routing = saved_routing.clone();
+        let config = saved_config.clone();
         let thread = thread::Builder::new()
             .name("rme-mixer-session".into())
-            .spawn(move || run_host(cmd_rx, event_tx, writes, meter, routing))
+            .spawn(move || run_host(cmd_rx, event_tx, writes, meter, config))
             .expect("session thread");
         Self {
             cmd: cmd_tx,
             events: event_rx,
             pending_writes,
             pending_meter,
-            saved_routing,
+            saved_config,
             thread: Some(thread),
         }
     }
 
-    pub fn set_routing(&self, routing: Option<SavedRouting>) {
-        *self.saved_routing.lock().unwrap() = routing;
+    pub fn set_config(&self, config: MixerConfig) {
+        *self.saved_config.lock().unwrap() = config;
     }
 
     pub fn send_writes(&self, writes: Vec<WriteOp>) {
@@ -97,7 +97,7 @@ fn run_host(
     event_tx: Sender<HostEvent>,
     pending_writes: Arc<Mutex<Vec<WriteOp>>>,
     pending_meter: Arc<Mutex<Option<MeterDemand>>>,
-    saved_routing: Arc<Mutex<Option<SavedRouting>>>,
+    saved_config: Arc<Mutex<MixerConfig>>,
 ) {
     let mut session: Option<Session> = None;
     let mut subscription: Option<Receiver<Event>> = None;
@@ -114,12 +114,11 @@ fn run_host(
                 Ok(opened) => {
                     let name = opened.device_id().to_string();
                     subscription = Some(opened.subscribe());
-                    if let Some(routing) = saved_routing.lock().unwrap().clone() {
-                        if let Err(err) = apply_saved_routing(&opened, &routing) {
-                            let _ = event_tx.send(HostEvent::Status(format!(
-                                "Saved routing write failed: {err}"
-                            )));
-                        }
+                    let config = saved_config.lock().unwrap().clone();
+                    if let Err(err) = apply_saved_playback(&opened, &config) {
+                        let _ = event_tx.send(HostEvent::Status(format!(
+                            "Saved playback write failed: {err}"
+                        )));
                     }
                     let snap = opened.snapshot();
                     let _ = event_tx.send(HostEvent::Status(format!("Connected  {name}")));
