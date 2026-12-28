@@ -21,6 +21,28 @@ pub fn window_scale(size: Size<Pixels>, design_width: f32, design_height: f32) -
     (width / design_width).min(height / design_height)
 }
 
+/// Mixer chrome: `p_3` and the gap between the strip column and the right panel.
+pub const MIXER_PAD: f32 = 12.0;
+pub const MIXER_PANEL_GAP: f32 = 12.0;
+/// Gap between strip pairs in a row (`gap_2`).
+pub const MIXER_ROW_GAP: f32 = 8.0;
+
+/// Width left for the three strip rows after padding, the panel gap, and the
+/// right-hand panel including its scrollbar gutter.
+pub fn strip_column_width(window_width: f32, scale: f32, panel_width: f32, gutter: f32) -> f32 {
+    let used = (MIXER_PAD * 2.0 + MIXER_PANEL_GAP + panel_width + gutter) * scale;
+    (window_width - used).max(1.0)
+}
+
+/// Shrink `scale` so `content_width` at that scale fits in `available`.
+pub fn fit_scale(scale: f32, content_width: f32, available: f32) -> f32 {
+    if content_width <= available || content_width <= 0.0 {
+        scale
+    } else {
+        (scale * available / content_width).max(0.05)
+    }
+}
+
 /// Multiply a scale-1 pixel length by the window scale.
 pub fn scaled(value: f32, scale: f32) -> Pixels {
     px(value * scale)
@@ -33,7 +55,9 @@ pub fn scaled_px(value: Pixels, scale: f32) -> Pixels {
 
 #[cfg(test)]
 mod tests {
-    use super::{window_scale, MIXER_DESIGN_HEIGHT, MIXER_DESIGN_WIDTH};
+    use super::{
+        fit_scale, strip_column_width, window_scale, MIXER_DESIGN_HEIGHT, MIXER_DESIGN_WIDTH,
+    };
     use gpui_kit::{px, size};
 
     #[test]
@@ -54,5 +78,19 @@ mod tests {
             MIXER_DESIGN_HEIGHT,
         );
         assert!((scale - 0.5).abs() < 1e-5);
+    }
+
+    #[test]
+    fn strip_column_subtracts_panel_and_gutter() {
+        let width = strip_column_width(1600.0, 1.0, 260.0, 16.0);
+        assert!((width - 1288.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn fit_scale_shrinks_an_overflowing_row() {
+        let fitted = fit_scale(1.0, 1500.0, 1288.0);
+        assert!(fitted < 1.0);
+        assert!((1500.0 * fitted - 1288.0).abs() < 1e-3);
+        assert!((fit_scale(1.0, 1000.0, 1288.0) - 1.0).abs() < 1e-5);
     }
 }

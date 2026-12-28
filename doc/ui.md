@@ -101,8 +101,12 @@ read from the card dump.
 The mixer computes one scale from the window size:
 `min(width / 1600, height / 1320)`. Scale 1 keeps the default layout.
 Pixel sizes are multiplied by that scale. Text follows the same scale
-through the window rem size. Rows still scroll horizontally if the scaled
-strips do not fit. The right-hand MIDI, Clock, Hardware, Reverb, Echo, and
+through the window rem size. The Input, Playback, and Output rows stay
+left of the right-hand panel and resize with the window. Their width is
+the window minus padding, the panel gap, and the panel plus its scrollbar
+gutter. If a row, including split pairs or an open pop-out, is wider than
+that space, the strips shrink further so they still fit. Those rows do
+not scroll horizontally. The right-hand MIDI, Clock, Hardware, Reverb, Echo, and
 Control Room panel stays beside those rows. That panel scrolls vertically
 and shows a vertical scroll bar. The default window is 1600×1320 so the title, Submix,
 and three strip rows, including Output, fit without vertical scroll.

@@ -17,9 +17,9 @@ use crate::host::midi_port_label;
 use crate::scale::scaled_px;
 
 /// Fits the longest hardware label plus the chevron.
-const PANEL_WIDTH: Pixels = px(260.);
+pub(crate) const PANEL_WIDTH: Pixels = px(260.);
 /// Overlay track width used by gpui-kit's vertical scrollbar.
-const SCROLLBAR_GUTTER: Pixels = px(16.);
+pub(crate) const SCROLLBAR_GUTTER: Pixels = px(16.);
 const DROPDOWN_WIDTH: Pixels = px(148.);
 
 pub const CLOCK_SOURCE_LABELS: &[&str] = &["Internal", "Word Clock", "S/PDIF", "AES", "Optical"];

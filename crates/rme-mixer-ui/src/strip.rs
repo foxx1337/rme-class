@@ -30,8 +30,12 @@ const BALANCE_SLOT: Pixels = px(BALANCE_HEIGHT);
 const METER_PAIR_WIDTH: Pixels = px(19.);
 const POPOUT_BUTTON_WIDTH: Pixels = px(34.);
 const STRIP_INNER_WIDTH: f32 = 19. + STRIP_GAP + TRACK_HIT_WIDTH + STRIP_GAP + 34.;
-const STRIP_WIDTH: Pixels = px(STRIP_INNER_WIDTH + STRIP_PAD * 2. + STRIP_BORDER * 2.);
+pub(crate) const STRIP_WIDTH: f32 = STRIP_INNER_WIDTH + STRIP_PAD * 2. + STRIP_BORDER * 2.;
 const VOLUME_BOX_WIDTH: Pixels = px(60.);
+const POPOUT_GAP: f32 = 8.0;
+const SETTINGS_POPOUT_WIDTH: f32 = 180.0;
+const DYNAMICS_POPOUT_WIDTH: f32 = 300.0;
+const EQ_POPOUT_WIDTH: f32 = 360.0;
 
 /// UCX II strip category. Flags follow `rme-ucxii` channel tables.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -354,6 +358,18 @@ impl ChannelStrip {
         self.left_name = left.into();
         self.right_name = right.into();
         cx.notify();
+    }
+
+    /// Width of this pair at `scale`, including split cards and an open pop-out.
+    pub fn layout_width(&self, scale: f32, cx: &App) -> f32 {
+        let stereo = self.pair.read(cx).volume().stereo;
+        if stereo {
+            card_width(scale, self.stereo.popout)
+        } else {
+            card_width(scale, self.left.popout)
+                + POPOUT_GAP * scale
+                + card_width(scale, self.right.popout)
+        }
     }
 
     pub fn dynamics_open(&self) -> bool {
@@ -847,9 +863,9 @@ impl ChannelStrip {
             .flex_col()
             .gap_1()
             .p_2()
-            .w(scaled_px(STRIP_WIDTH, scale))
-            .min_w(scaled_px(STRIP_WIDTH, scale))
-            .max_w(scaled_px(STRIP_WIDTH, scale))
+            .w(scaled(STRIP_WIDTH, scale))
+            .min_w(scaled(STRIP_WIDTH, scale))
+            .max_w(scaled(STRIP_WIDTH, scale))
             .h(scaled_px(STRIP_HEIGHT, scale))
             .overflow_hidden()
             .rounded_md()
@@ -938,13 +954,7 @@ impl ChannelStrip {
                 .border_1()
                 .border_color(theme.border)
                 .bg(theme.background)
-                .min_w(if kind == PopoutKind::Eq {
-                    scaled(360., scale)
-                } else if kind == PopoutKind::Dynamics {
-                    scaled(300., scale)
-                } else {
-                    scaled(180., scale)
-                })
+                .min_w(scaled(popout_width(kind), scale))
                 .h(scaled_px(STRIP_HEIGHT, scale))
                 .overflow_y_scroll()
                 .when(
@@ -995,6 +1005,22 @@ impl ChannelStrip {
         cx.emit(ChannelStripEvent::Edited);
         cx.notify();
     }
+}
+
+fn popout_width(kind: PopoutKind) -> f32 {
+    match kind {
+        PopoutKind::Eq => EQ_POPOUT_WIDTH,
+        PopoutKind::Dynamics => DYNAMICS_POPOUT_WIDTH,
+        PopoutKind::Settings => SETTINGS_POPOUT_WIDTH,
+    }
+}
+
+fn card_width(scale: f32, popout: Option<PopoutKind>) -> f32 {
+    let mut width = STRIP_WIDTH * scale;
+    if let Some(kind) = popout {
+        width += POPOUT_GAP * scale + popout_width(kind) * scale;
+    }
+    width
 }
 
 impl Render for ChannelStrip {

@@ -18,9 +18,13 @@ use crate::bind::{
 };
 use crate::config::{load as load_config, save as save_config, MixerConfig};
 use crate::globals::{GlobalsPanel, GlobalsPanelEvent};
+use crate::globals::{PANEL_WIDTH, SCROLLBAR_GUTTER};
 use crate::host::{saved_port_matches, HostEvent, SessionHost};
 use crate::live::StripLive;
-use crate::scale::{scaled_px, window_scale, BASE_REM_PX, MIXER_DESIGN_HEIGHT, MIXER_DESIGN_WIDTH};
+use crate::scale::{
+    fit_scale, scaled_px, strip_column_width, window_scale, BASE_REM_PX, MIXER_DESIGN_HEIGHT,
+    MIXER_DESIGN_WIDTH, MIXER_ROW_GAP,
+};
 use crate::strip::{ChannelStrip, ChannelStripEvent};
 
 /// Fits the longest Submix label, `Phones 7/8`, plus the chevron.
@@ -622,15 +626,13 @@ impl Render for MixerApp {
         if self.pending_apply {
             self.apply_snapshot(window, cx);
         }
-        let scale = window_scale(
-            window.viewport_size(),
-            MIXER_DESIGN_WIDTH,
-            MIXER_DESIGN_HEIGHT,
-        );
+        let viewport = window.viewport_size();
+        let scale = window_scale(viewport, MIXER_DESIGN_WIDTH, MIXER_DESIGN_HEIGHT);
+        let strip_scale = self.strip_scale(viewport, scale, cx);
         window.set_rem_size(px(BASE_REM_PX * scale));
         for row in &self.strips {
             row.strip
-                .update(cx, |strip, cx| strip.set_ui_scale(scale, cx));
+                .update(cx, |strip, cx| strip.set_ui_scale(strip_scale, cx));
         }
         self.globals
             .update(cx, |panel, cx| panel.set_ui_scale(scale, cx));
@@ -651,6 +653,7 @@ impl Render for MixerApp {
                     .flex_1()
                     .gap_3()
                     .min_w(px(0.))
+                    .overflow_hidden()
                     .child(
                         div()
                             .flex()
@@ -736,15 +739,48 @@ impl MixerApp {
             .flex()
             .flex_col()
             .gap_1()
+            .w_full()
+            .min_w(px(0.))
+            .overflow_hidden()
             .child(Label::new(title).text_color(muted))
             .child(
                 div()
                     .id(title)
                     .flex()
                     .gap_2()
-                    .overflow_x_scroll()
+                    .w_full()
+                    .min_w(px(0.))
+                    .overflow_hidden()
                     .children(self.row_strips(row)),
             )
+    }
+
+    fn strip_scale(&self, viewport: gpui_kit::Size<Pixels>, scale: f32, cx: &App) -> f32 {
+        let available = strip_column_width(
+            f32::from(viewport.width),
+            scale,
+            f32::from(PANEL_WIDTH),
+            f32::from(SCROLLBAR_GUTTER),
+        );
+        let mut fitted = scale;
+        for row in [RowKind::Input, RowKind::Playback, RowKind::Output] {
+            let (strips, gaps) = self.row_parts(row, cx);
+            // Row gaps follow the window rem, not the strip scale.
+            let room = (available - gaps * scale).max(1.0);
+            fitted = fitted.min(fit_scale(scale, strips * scale, room));
+        }
+        fitted
+    }
+
+    fn row_parts(&self, row: RowKind, cx: &App) -> (f32, f32) {
+        let mut strips = 0.0;
+        let mut count = 0usize;
+        for item in self.strips.iter().filter(|item| item.row == row) {
+            strips += item.strip.read(cx).layout_width(1.0, cx);
+            count += 1;
+        }
+        let gaps = count.saturating_sub(1) as f32 * MIXER_ROW_GAP;
+        (strips, gaps)
     }
 }
 
