@@ -60,6 +60,71 @@ pub struct MixerConfig {
     /// Last chosen ALSA `hw:` name. Used when the port has no serial.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub midi_hw_name: Option<String>,
+    /// Right-hand section open flags. Missing keys stay open.
+    #[serde(default)]
+    pub right_panel: RightPanelSections,
+}
+
+/// Which right-hand mixer sections are open.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct RightPanelSections {
+    #[serde(default = "section_open")]
+    pub midi: bool,
+    #[serde(default = "section_open")]
+    pub clock: bool,
+    #[serde(default = "section_open")]
+    pub hardware: bool,
+    #[serde(default = "section_open")]
+    pub reverb: bool,
+    #[serde(default = "section_open")]
+    pub echo: bool,
+    #[serde(default = "section_open")]
+    pub control_room: bool,
+}
+
+impl Default for RightPanelSections {
+    fn default() -> Self {
+        Self {
+            midi: true,
+            clock: true,
+            hardware: true,
+            reverb: true,
+            echo: true,
+            control_room: true,
+        }
+    }
+}
+
+impl RightPanelSections {
+    pub fn open_indices(self) -> Vec<usize> {
+        [
+            self.midi,
+            self.clock,
+            self.hardware,
+            self.reverb,
+            self.echo,
+            self.control_room,
+        ]
+        .into_iter()
+        .enumerate()
+        .filter_map(|(index, open)| open.then_some(index))
+        .collect()
+    }
+
+    pub fn from_open_indices(indices: &[usize]) -> Self {
+        Self {
+            midi: indices.contains(&0),
+            clock: indices.contains(&1),
+            hardware: indices.contains(&2),
+            reverb: indices.contains(&3),
+            echo: indices.contains(&4),
+            control_room: indices.contains(&5),
+        }
+    }
+}
+
+fn section_open() -> bool {
+    true
 }
 
 /// One mix send stored in `ui.toml`.
@@ -139,6 +204,7 @@ impl Default for MixerConfig {
             midi_serial: None,
             midi_name: None,
             midi_hw_name: None,
+            right_panel: RightPanelSections::default(),
         }
     }
 }
@@ -243,7 +309,7 @@ pub fn save_to(path: &Path, config: &MixerConfig) -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{load_from, save_to, MixerConfig, SavedRouting, SavedSend};
+    use super::{load_from, save_to, MixerConfig, RightPanelSections, SavedRouting, SavedSend};
 
     #[test]
     fn roundtrip_ui_toml() {
@@ -411,6 +477,58 @@ mod tests {
         assert!(!text.contains("midi_"));
         let loaded = load_from(&path).unwrap();
         assert!(!loaded.has_saved_midi());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn missing_right_panel_keys_stay_open() {
+        let dir = std::env::temp_dir().join(format!(
+            "rme-mixer-config-right-panel-missing-{}",
+            std::process::id()
+        ));
+        let path = dir.join("ui.toml");
+        save_to(&path, &MixerConfig::default()).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        let mut skipping = false;
+        let stripped: String = text
+            .lines()
+            .filter(|line| {
+                if line.starts_with("[right_panel]") {
+                    skipping = true;
+                    return false;
+                }
+                if skipping && line.starts_with('[') {
+                    skipping = false;
+                }
+                !skipping
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        std::fs::write(&path, stripped).unwrap();
+        let loaded = load_from(&path).unwrap();
+        assert_eq!(loaded.right_panel, RightPanelSections::default());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn right_panel_sections_roundtrip() {
+        let dir = std::env::temp_dir().join(format!(
+            "rme-mixer-config-right-panel-{}",
+            std::process::id()
+        ));
+        let path = dir.join("ui.toml");
+        let mut config = MixerConfig::default();
+        config.right_panel.clock = false;
+        config.right_panel.echo = false;
+        save_to(&path, &config).unwrap();
+        let loaded = load_from(&path).unwrap();
+        assert!(!loaded.right_panel.clock);
+        assert!(loaded.right_panel.hardware);
+        assert!(!loaded.right_panel.echo);
+        assert_eq!(
+            RightPanelSections::from_open_indices(&loaded.right_panel.open_indices()),
+            loaded.right_panel
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 }

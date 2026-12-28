@@ -585,16 +585,14 @@ impl ReverbEchoPanel {
     }
 }
 
-impl Render for ReverbEchoPanel {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+impl ReverbEchoPanel {
+    pub fn reverb_body(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
         let scale = self.ui_scale;
-        let muted = theme.muted_foreground;
         let mut body = div()
             .flex()
             .flex_col()
             .gap_2()
-            .child(Label::new("Reverb").text_color(muted))
             .child(
                 Checkbox::new("reverb-enabled")
                     .small()
@@ -622,8 +620,16 @@ impl Render for ReverbEchoPanel {
                 cx,
             ));
         }
-        body = body
-            .child(Label::new("Echo").text_color(muted))
+        body
+    }
+
+    pub fn echo_body(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme().clone();
+        let scale = self.ui_scale;
+        let mut body = div()
+            .flex()
+            .flex_col()
+            .gap_2()
             .child(
                 Checkbox::new("echo-enabled")
                     .small()
@@ -682,6 +688,20 @@ impl Render for ReverbEchoPanel {
             cx,
         ));
         body
+    }
+}
+
+impl Render for ReverbEchoPanel {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let muted = cx.theme().muted_foreground;
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(Label::new("Reverb").text_color(muted))
+            .child(self.reverb_body(cx))
+            .child(Label::new("Echo").text_color(muted))
+            .child(self.echo_body(cx))
     }
 }
 

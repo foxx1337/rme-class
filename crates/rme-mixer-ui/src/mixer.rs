@@ -117,7 +117,7 @@ impl MixerApp {
             cx.notify();
         });
 
-        let globals = cx.new(|cx| GlobalsPanel::new(window, cx));
+        let globals = cx.new(|cx| GlobalsPanel::new(config.right_panel, window, cx));
         let globals_observe = cx.subscribe(&globals, |this, _, event, cx| {
             this.on_globals_event(event, cx);
         });
@@ -358,6 +358,14 @@ impl MixerApp {
                 self.persist_dirty = true;
                 self.flush_config();
                 self.status = format!("Opening {}…", id).into();
+            }
+            GlobalsPanelEvent::Sections(open) => {
+                if self.config.right_panel != *open {
+                    self.config.right_panel = *open;
+                    self.host.set_config(self.config.clone());
+                    self.persist_dirty = true;
+                    self.flush_config();
+                }
             }
             GlobalsPanelEvent::Edited => {
                 let live = self.globals.read(cx).live();

@@ -339,16 +339,14 @@ enum BoolField {
     Dim,
 }
 
-impl Render for ControlRoomPanel {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+impl ControlRoomPanel {
+    pub fn body(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
         let scale = self.ui_scale;
-        let muted = theme.muted_foreground;
         div()
             .flex()
             .flex_col()
             .gap_2()
-            .child(Label::new("Control Room").text_color(muted))
             .child(
                 div()
                     .flex()
@@ -384,6 +382,18 @@ impl Render for ControlRoomPanel {
                 cx,
             ))
             .child(param_row(&self.recall, false, &theme, scale, cx))
+    }
+}
+
+impl Render for ControlRoomPanel {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let muted = cx.theme().muted_foreground;
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(Label::new("Control Room").text_color(muted))
+            .child(self.body(cx))
     }
 }
 

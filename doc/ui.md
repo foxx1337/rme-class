@@ -19,7 +19,12 @@ cargo run -p rme-class
 cargo run -p rme-class -- --mixer
 ```
 
-A right-hand panel holds MIDI, Clock, Hardware, Reverb, Echo, and Control Room. The MIDI dropdown
+A right-hand panel holds MIDI, Clock, Hardware, Reverb, Echo, and Control Room.
+Each of those sections is collapsible. The header keeps the muted section
+title and adds a chevron. Closed, only the header row remains. Open, the
+same controls appear under it. Several sections can stay open. All sections
+start open. Open and closed state is saved in `ui.toml` as `right_panel`.
+The MIDI dropdown
 lists discovered Fireface UCX II ports. Choosing a port stores
 `midi_serial`, `midi_name`, and `midi_hw_name` in `ui.toml` and opens
 that port. Serial is the identity that survives a card-index change.
@@ -40,8 +45,7 @@ Those writable controls follow the card after refresh. Sample Rate and
 CC Mode are labels. Loopback, EQ/Dyn record, and DSP load stay off this
 panel.
 
-Reverb and Echo sit under Hardware in the same right-hand panel. The
-sections stay open, matching Clock and Hardware. Reverb has Enabled, Type,
+Reverb and Echo sit under Hardware in the same right-hand panel. Reverb has Enabled, Type,
 Pre Delay 0…999, Low Cut 20…500 Hz, Room Scale 0.50…3.00, Attack 5…400,
 Hold 5…400, Release 5…400, High Cut 2000…20000 Hz, Time 0.1…4.9 s,
 High Damp 2000…20000 Hz, Smooth 0…100, Volume −65.0…+6.0 dB, and Width
@@ -84,7 +88,8 @@ Dynamics and Auto Level meters are requested only while a D pop-out is
 open. The Submix dropdown is 140 px wide at scale 1. A Dark checkbox on the title row
 switches the theme. UI-only choices persist in `$XDG_CONFIG_HOME/rme-mixer/ui.toml`, or
 `~/.config/rme-mixer/ui.toml`. The `dark` key restores the theme on launch.
-The chosen MIDI port is stored beside those keys. Mix routing is stored
+The chosen MIDI port is stored beside those keys. Right-hand section
+open flags are stored as `right_panel`. Mix routing is stored
 as `routing.input` and
 `routing.playback`. Playback sends are saved because the card does not
 report them. After a mix fader or balance edit, the mixer writes the
