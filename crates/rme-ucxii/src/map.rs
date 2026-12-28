@@ -16,6 +16,26 @@ pub const HEARTBEAT_REG: u16 = 0x3f00;
 pub const NAME_BASE: u16 = 0x3200;
 pub const ROOMEQ_WRITE_BASE: u16 = 0x3400;
 pub const ROOMEQ_READ_BASE: u16 = 0x35d0;
+const ROOMEQ_SPAN: u16 = 0x280;
+
+/// Dump/read register for a Room EQ write register.
+pub fn roomeq_read_reg(write_reg: u16) -> Option<u16> {
+    if (write_reg.wrapping_sub(ROOMEQ_WRITE_BASE) as u32) < ROOMEQ_SPAN as u32 {
+        Some(ROOMEQ_READ_BASE + (write_reg - ROOMEQ_WRITE_BASE))
+    } else {
+        None
+    }
+}
+
+/// Write register for a Room EQ dump/read register.
+pub fn roomeq_write_reg(read_reg: u16) -> Option<u16> {
+    if (read_reg.wrapping_sub(ROOMEQ_READ_BASE) as u32) < ROOMEQ_SPAN as u32 {
+        Some(ROOMEQ_WRITE_BASE + (read_reg - ROOMEQ_READ_BASE))
+    } else {
+        None
+    }
+}
+
 pub const DYNAMICS_METER_BASE: u16 = 0x3180;
 pub const AUTOLEVEL_METER_BASE: u16 = 0x3380;
 
@@ -1302,6 +1322,9 @@ mod tests {
         let m = reg_to_ctl(r).unwrap();
         assert_eq!(m.control, Control::RoomEqDelay);
         assert_eq!(m.output, Some(2));
+        assert_eq!(roomeq_read_reg(w), Some(r));
+        assert_eq!(roomeq_write_reg(r), Some(w));
+        assert_eq!(roomeq_read_reg(0x3064), None);
     }
 
     #[test]

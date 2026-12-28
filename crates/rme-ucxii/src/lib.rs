@@ -23,7 +23,10 @@ pub use map::{
     Mapped, OutputFlags, Target, DEVICE_ID, DEVICE_NAME, DEVICE_VERSION, INPUTS, OUTPUTS,
     REFRESH_REG, REFRESH_VALUE, SOURCES,
 };
-pub use map::{playback_fx_reg, CLOCK_SAMPLERATE_REG, CLOCK_SOURCE_REG};
+pub use map::{
+    playback_fx_reg, roomeq_read_reg, roomeq_write_reg, CLOCK_SAMPLERATE_REG, CLOCK_SOURCE_REG,
+    ROOMEQ_READ_BASE, ROOMEQ_WRITE_BASE,
+};
 pub use mix::{calc_level, db_to_linear, linear_to_db, pack_mix_level, MixSend};
 pub use session::{open, open_fake, open_with, open_with_options, Session, SessionOptions};
 pub use state::{

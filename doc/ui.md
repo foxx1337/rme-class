@@ -78,6 +78,8 @@ are Peak, High Shelf, Low Pass, and High Pass. Bands 2…7 are Peak. Each
 band has Gain −20.0…+20.0 dB, Freq 20…20000 Hz, and Q 0.4…9.9. Value
 boxes are 60 px wide. Wheel over a slider still updates the box while it
 has focus. Dump registers are read from `0x35D0`; writes go to `0x3400`.
+A local write updates both registers. Until the card echo, or 500 ms, a
+disagreeing dump of the read register does not restore the previous value.
 
 Input and playback faders write mix sends to
 the selected Submix. Mix writes update the local mix model immediately.

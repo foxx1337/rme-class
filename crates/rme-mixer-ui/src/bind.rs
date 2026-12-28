@@ -1599,10 +1599,7 @@ fn apply_set_locally(snap: &mut UcxiiState, ctl: Control, target: Target, value:
             ) {
                 snap.registers.insert(reg, raw as i16);
                 if is_room_eq(ctl) {
-                    if let Target::Output(out) = target {
-                        let read = rme_ucxii::map::ROOMEQ_READ_BASE
-                            + ((out as u16) << 5)
-                            + (reg - rme_ucxii::map::ROOMEQ_WRITE_BASE - ((out as u16) << 5));
+                    if let Some(read) = rme_ucxii::roomeq_read_reg(reg) {
                         snap.registers.insert(read, raw as i16);
                     }
                 }
@@ -2465,7 +2462,7 @@ fn room_eq_raw(snap: &UcxiiState, out: u8, ctl: Control) -> i16 {
     let Ok(write) = rme_ucxii::ctl_to_reg(ctl, Target::Output(out)) else {
         return 0;
     };
-    let read = rme_ucxii::map::ROOMEQ_READ_BASE + (write - rme_ucxii::map::ROOMEQ_WRITE_BASE);
+    let read = rme_ucxii::roomeq_read_reg(write).unwrap_or(write);
     snap.registers
         .get(&read)
         .copied()

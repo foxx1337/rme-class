@@ -52,7 +52,9 @@ prints the typed snapshot.
   reflevel, updates the local snapshot first and then writes the card. A
   later card echo may still confirm those values. Until that echo, or
   500 ms, a disagreeing register read is ignored so a stale dump cannot
-  flip the local value back.
+  flip the local value back. Room EQ writes `0x3400` and dumps `0x35D0`;
+  a local write updates both, and a disagreeing dump of the read register
+  is ignored until the card echo or 500 ms.
 - Channel peak/RMS meters are requested only while `MeterDemand.channel_meters`
   is set. Dynamics meters, autolevel meters, and DURec status are re-read by
   refresh only while those demand flags are set. The `0x3F00` serial heartbeat
@@ -210,7 +212,7 @@ on a live card:
 - Dynamics meters `0x3180`, autolevel meters `0x3380`, and DURec
   `0x3580`/`0x3581` can arrive later still, around three seconds.
 - Room EQ is reported from the read base `0x35D0 + (out << 5)`, not the write
-  base `0x3400`.
+  base `0x3400`. A write still stores both registers locally.
 
 The dump does not restore playback stereo or channel names. The crate keeps
 those locally and reapplies `RestoreHint` after the dump.

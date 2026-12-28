@@ -9,8 +9,8 @@ use crate::alsa_midi;
 use crate::convert::{clamp_pan, encode_ui_value, Value};
 use crate::error::{Error, Result};
 use crate::map::{
-    ctl_to_reg, mix_level_reg, mix_reg, playback_fx_reg, Control, Target, HEARTBEAT_REG, INPUTS,
-    OUTPUTS, REFRESH_REG, REFRESH_VALUE, SOURCES,
+    ctl_to_reg, mix_level_reg, mix_reg, playback_fx_reg, roomeq_read_reg, roomeq_write_reg,
+    Control, Target, HEARTBEAT_REG, INPUTS, OUTPUTS, REFRESH_REG, REFRESH_VALUE, SOURCES,
 };
 use crate::mix::{db_to_linear, hardware_mix_gain, pack_mix_level, set_level, Level, MixSend};
 use crate::state::{
@@ -808,8 +808,23 @@ fn do_set(
 
 fn store_local_register(shared: &Shared, reg: u16, raw: u16) {
     let mut st = shared.state.lock().unwrap();
-    st.registers.insert(reg, raw as i16);
+    store_register_pair(&mut st, reg, raw as i16);
     st.rebuild_ui();
+}
+
+fn store_register_pair(st: &mut UcxiiState, reg: u16, val: i16) {
+    st.registers.insert(reg, val);
+    // Room EQ writes 0x3400 and dumps 0x35D0. Keep both so a later snapshot
+    // that prefers the dump register still shows the value just written.
+    if let Some(read) = roomeq_read_reg(reg) {
+        st.registers.insert(read, val);
+    } else if let Some(write) = roomeq_write_reg(reg) {
+        st.registers.insert(write, val);
+    }
+}
+
+fn pending_reg(reg: u16) -> u16 {
+    roomeq_write_reg(reg).unwrap_or(reg)
 }
 
 fn mute_input_matrix_local(
@@ -1264,14 +1279,15 @@ fn note_pending(pending: &mut Vec<(u16, i16, Instant)>, reg: u16, raw: u16) {
 }
 
 fn stale_pending_read(pending: &mut Vec<(u16, i16, Instant)>, reg: u16, val: i16) -> bool {
+    let key = pending_reg(reg);
     if let Some((_, expected, _)) = pending
         .iter()
-        .find(|(pending_reg, _, _)| *pending_reg == reg)
+        .find(|(pending_reg, _, _)| *pending_reg == key)
     {
         if *expected != val {
             return true;
         }
-        pending.retain(|(pending_reg, _, _)| *pending_reg != reg);
+        pending.retain(|(pending_reg, _, _)| *pending_reg != key);
     }
     false
 }
@@ -1292,6 +1308,7 @@ fn handle_frame(shared: &Shared, frame: &[u8], pending: &mut Vec<(u16, i16, Inst
                                 continue;
                             }
                             events.extend(st.apply_register(reg, val));
+                            store_register_pair(&mut st, reg, val);
                         }
                         Err(_) => {}
                     }

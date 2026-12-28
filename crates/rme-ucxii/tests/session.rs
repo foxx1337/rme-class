@@ -304,6 +304,33 @@ fn stale_reverb_read_does_not_restore_previous_volume() {
 }
 
 #[test]
+fn stale_room_eq_dump_does_not_restore_previous_enable() {
+    let fake = FakeHandle::new();
+    fake.set_echo_writes(false);
+    let write = ctl_to_reg(Control::RoomEq, Target::Output(2)).unwrap();
+    let read = rme_ucxii::roomeq_read_reg(write).unwrap();
+    fake.set_register(read, 0);
+    let session = open_fake(fake.clone(), fast_opts()).expect("open fake");
+    session
+        .set(Control::RoomEq, Target::Output(2), Value::Bool(true))
+        .unwrap();
+    assert_eq!(session.snapshot().raw(write), Some(1));
+    assert_eq!(session.snapshot().raw(read), Some(1));
+    fake.inject_register(read, 0);
+    std::thread::sleep(Duration::from_millis(40));
+    assert_eq!(
+        session.snapshot().raw(read),
+        Some(1),
+        "stale Room EQ dump must not restore the previous enable"
+    );
+    fake.inject_register(read, 1);
+    assert!(wait_until(|| session.snapshot().raw(read) == Some(1), 500));
+    fake.inject_register(read, 0);
+    assert!(wait_until(|| session.snapshot().raw(read) == Some(0), 500));
+    session.close().unwrap();
+}
+
+#[test]
 fn playback_mute_clears_sends_and_unmute_restores_them() {
     let fake = FakeHandle::new();
     fake.set_echo_writes(false);
