@@ -369,7 +369,11 @@ pub struct Globals {
     pub remap_keys: bool,
     pub control_room_main_out: i16,
     pub control_room_main_out_name: Option<&'static str>,
+    pub control_room_main_mono: bool,
+    pub control_room_mute_enable: bool,
+    pub control_room_dim_reduction_db: f32,
     pub control_room_dim: bool,
+    pub control_room_recall_volume_db: f32,
 }
 
 /// Complete mixer snapshot.
@@ -904,7 +908,13 @@ impl UcxiiState {
             remap_keys: self.ctl_bool(Control::HardwareRemapKeys, Target::Global),
             control_room_main_out: main_out,
             control_room_main_out_name: ctlroom_mainout_name(main_out),
+            control_room_main_mono: self.ctl_bool(Control::CtlroomMainMono, Target::Global),
+            control_room_mute_enable: self.ctl_bool(Control::CtlroomMuteEnable, Target::Global),
+            control_room_dim_reduction_db: self
+                .ctl_scaled(Control::CtlroomDimReduction, Target::Global),
             control_room_dim: self.ctl_bool(Control::CtlroomDim, Target::Global),
+            control_room_recall_volume_db: self
+                .ctl_scaled(Control::CtlroomRecallVolume, Target::Global),
         };
     }
 
@@ -1102,5 +1112,38 @@ mod tests {
         assert_eq!(s.globals.echo_highcut, 3);
         assert!((s.globals.echo_volume_db + 6.5).abs() < 1e-5);
         assert!((s.globals.echo_width - 1.00).abs() < 1e-5);
+    }
+
+    #[test]
+    fn rebuild_ui_converts_control_room() {
+        let mut s = UcxiiState::new();
+        s.apply_register(
+            ctl_to_reg(Control::CtlroomMainOut, Target::Global).unwrap(),
+            -1,
+        );
+        s.apply_register(
+            ctl_to_reg(Control::CtlroomMainMono, Target::Global).unwrap(),
+            1,
+        );
+        s.apply_register(
+            ctl_to_reg(Control::CtlroomMuteEnable, Target::Global).unwrap(),
+            1,
+        );
+        s.apply_register(
+            ctl_to_reg(Control::CtlroomDimReduction, Target::Global).unwrap(),
+            (-200i16) as u16 as i16,
+        );
+        s.apply_register(ctl_to_reg(Control::CtlroomDim, Target::Global).unwrap(), 1);
+        s.apply_register(
+            ctl_to_reg(Control::CtlroomRecallVolume, Target::Global).unwrap(),
+            (-65i16) as u16 as i16,
+        );
+        assert_eq!(s.globals.control_room_main_out, -1);
+        assert_eq!(s.globals.control_room_main_out_name, Some("None"));
+        assert!(s.globals.control_room_main_mono);
+        assert!(s.globals.control_room_mute_enable);
+        assert!((s.globals.control_room_dim_reduction_db + 20.0).abs() < 1e-5);
+        assert!(s.globals.control_room_dim);
+        assert!((s.globals.control_room_recall_volume_db + 6.5).abs() < 1e-5);
     }
 }

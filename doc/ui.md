@@ -19,7 +19,7 @@ cargo run -p rme-class
 cargo run -p rme-class -- --mixer
 ```
 
-A right-hand panel holds MIDI, Clock, Hardware, Reverb, and Echo. The MIDI dropdown
+A right-hand panel holds MIDI, Clock, Hardware, Reverb, Echo, and Control Room. The MIDI dropdown
 lists discovered Fireface UCX II ports. Choosing a port stores
 `midi_serial`, `midi_name`, and `midi_hw_name` in `ui.toml` and opens
 that port. Serial is the identity that survives a card-index change.
@@ -54,15 +54,22 @@ Time and High Damp are enabled only for Space. Echo has Enabled, Type
 −65.0…+6.0 dB, and Width 0.00…1.00. Each slider has a numeric box.
 These controls follow the card after refresh.
 
+Control Room sits under Echo in the same right-hand panel. It has Main Out,
+Mono, Mute Enable, Dim Reduction −65.0…0.0 dB, Dim, and Recall −65.0…0.0 dB.
+Main Out lists the ten stereo output pairs, then None. Pair labels use the
+device output names, such as Analog 1/2 and Phones 7/8. Dim Reduction and
+Recall each have a slider and a numeric box. These controls follow the card
+after refresh.
+
 Input and playback faders write mix sends to
 the selected Submix. Mix writes update the local mix model immediately.
 Output faders write output volume. Every control write, including
-Dynamics, clock, hardware, reverb, echo, buttons, dropdowns, and
-checkboxes, updates the local snapshot before the card write, the same
+Dynamics, clock, hardware, reverb, echo, control room, buttons, dropdowns,
+and checkboxes, updates the local snapshot before the card write, the same
 way mix writes do. A later card echo may still confirm the value. Until
 the card agrees, a stale read does not restore the previous value, and
-the mixer keeps the value the user set. Clock, hardware, reverb, and
-echo keep that local hold for 500 ms, the same way strip controls do.
+the mixer keeps the value the user set. Clock, hardware, reverb, echo, and
+control room keep that local hold for 500 ms, the same way strip controls do.
 While any slider is being dragged, a card snapshot does not overwrite
 that slider. The card value is applied after
 the drag ends. During a drag the mixer keeps only the latest value for
@@ -87,9 +94,9 @@ The mixer computes one scale from the window size:
 `min(width / 1600, height / 1320)`. Scale 1 keeps the default layout.
 Pixel sizes are multiplied by that scale. Text follows the same scale
 through the window rem size. Rows still scroll horizontally if the scaled
-strips do not fit. The right-hand MIDI, Clock, Hardware, Reverb, and Echo
-panel stays beside those rows. That panel scrolls vertically and shows a
-vertical scroll bar. The default window is 1600×1320 so the title, Submix,
+strips do not fit. The right-hand MIDI, Clock, Hardware, Reverb, Echo, and
+Control Room panel stays beside those rows. That panel scrolls vertically
+and shows a vertical scroll bar. The default window is 1600×1320 so the title, Submix,
 and three strip rows, including Output, fit without vertical scroll.
 `ui-test` uses the same control scale against its 1480×760 design window.
 Window position and size persist in `ui.toml` as `window_x`, `window_y`,

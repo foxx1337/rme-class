@@ -2058,6 +2058,122 @@ pub fn writes_for_reverb_echo(before: &ReverbEchoLive, after: &ReverbEchoLive) -
     writes
 }
 
+/// Control room values shown in the right-hand panel.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ControlRoomLive {
+    pub main_out: i16,
+    pub main_mono: bool,
+    pub mute_enable: bool,
+    pub dim_reduction_db: f32,
+    pub dim: bool,
+    pub recall_volume_db: f32,
+}
+
+impl Default for ControlRoomLive {
+    fn default() -> Self {
+        Self {
+            main_out: 0,
+            main_mono: false,
+            mute_enable: false,
+            dim_reduction_db: 0.0,
+            dim: false,
+            recall_volume_db: 0.0,
+        }
+    }
+}
+
+impl ControlRoomLive {
+    pub fn same_controls(&self, other: &Self) -> bool {
+        self == other
+    }
+}
+
+/// Stereo output pairs 1/2 … 19/20, then None. Names come from the device.
+pub fn main_out_labels(snap: Option<&UcxiiState>) -> Vec<String> {
+    let mut labels = Vec::with_capacity(11);
+    for pair in 0..10 {
+        let (left, right) = pair_names(RowKind::Output, pair, snap);
+        labels.push(crate::pair::stereo_pair_name(&left, &right));
+    }
+    labels.push("None".into());
+    labels
+}
+
+/// Dropdown slot for a card main-out value. `-1` is None.
+pub fn main_out_index(value: i16) -> usize {
+    if value == -1 {
+        10
+    } else {
+        value.clamp(0, 9) as usize
+    }
+}
+
+/// Card main-out value for a dropdown slot. Slot 10 is None (`-1`).
+pub fn main_out_value(index: usize) -> i16 {
+    if index >= 10 {
+        -1
+    } else {
+        index as i16
+    }
+}
+
+pub fn control_room_from_snapshot(snap: &UcxiiState) -> ControlRoomLive {
+    clamp_control_room(ControlRoomLive {
+        main_out: snap.globals.control_room_main_out,
+        main_mono: snap.globals.control_room_main_mono,
+        mute_enable: snap.globals.control_room_mute_enable,
+        dim_reduction_db: snap.globals.control_room_dim_reduction_db,
+        dim: snap.globals.control_room_dim,
+        recall_volume_db: snap.globals.control_room_recall_volume_db,
+    })
+}
+
+/// Keep dim reduction and recall inside the GTK / oscmix ranges.
+pub fn clamp_control_room(mut live: ControlRoomLive) -> ControlRoomLive {
+    if live.main_out != -1 {
+        live.main_out = live.main_out.clamp(0, 9);
+    }
+    live.dim_reduction_db = snap_f32(live.dim_reduction_db, -65.0, 0.0, 0.1);
+    live.recall_volume_db = snap_f32(live.recall_volume_db, -65.0, 0.0, 0.1);
+    live
+}
+
+pub fn writes_for_control_room(before: &ControlRoomLive, after: &ControlRoomLive) -> Vec<WriteOp> {
+    let mut writes = Vec::new();
+    push_global_enum(
+        &mut writes,
+        Control::CtlroomMainOut,
+        before.main_out,
+        after.main_out,
+    );
+    push_global_bool(
+        &mut writes,
+        Control::CtlroomMainMono,
+        before.main_mono,
+        after.main_mono,
+    );
+    push_global_bool(
+        &mut writes,
+        Control::CtlroomMuteEnable,
+        before.mute_enable,
+        after.mute_enable,
+    );
+    push_global_f32(
+        &mut writes,
+        Control::CtlroomDimReduction,
+        before.dim_reduction_db,
+        after.dim_reduction_db,
+    );
+    push_global_bool(&mut writes, Control::CtlroomDim, before.dim, after.dim);
+    push_global_f32(
+        &mut writes,
+        Control::CtlroomRecallVolume,
+        before.recall_volume_db,
+        after.recall_volume_db,
+    );
+    writes
+}
+
 fn push_global_bool(writes: &mut Vec<WriteOp>, ctl: Control, before: bool, after: bool) {
     if before != after {
         writes.push(WriteOp::Set {
@@ -2127,10 +2243,12 @@ pub fn submix_slot_for_output(output: u8) -> usize {
 mod tests {
     use super::{
         apply_mix_writes_locally, apply_saved_routing, apply_write, apply_writes_locally,
-        capture_routing, clock_hardware_from_snapshot, coalesce_writes, live_from_snapshot,
-        record_mix_writes, reverb_echo_from_snapshot, submix_labels, submix_output_index,
-        submix_slot_for_output, writes_for_clock_hardware, writes_for_edit, writes_for_reverb_echo,
-        ClockHardwareLive, ReverbEchoLive, RowKind, WriteOp,
+        capture_routing, clock_hardware_from_snapshot, coalesce_writes, control_room_from_snapshot,
+        live_from_snapshot, main_out_index, main_out_labels, main_out_value, record_mix_writes,
+        reverb_echo_from_snapshot, submix_labels, submix_output_index, submix_slot_for_output,
+        writes_for_clock_hardware, writes_for_control_room, writes_for_edit,
+        writes_for_reverb_echo, ClockHardwareLive, ControlRoomLive, ReverbEchoLive, RowKind,
+        WriteOp,
     };
     use crate::config::{MixerConfig, SavedRouting, SavedSend};
     use rme_ucxii::map::mix_level_reg;
@@ -3240,5 +3358,102 @@ mod tests {
         assert!(live.time_enabled());
         assert!(live.highdamp_enabled());
         assert!(!live.roomscale_enabled());
+    }
+
+    #[test]
+    fn control_room_snapshot_and_local_write() {
+        let mut snap = UcxiiState::new();
+        snap.output_names[0] = "Analog 1".into();
+        snap.output_names[1] = "Analog 2".into();
+        snap.output_names[6] = "Phones 7".into();
+        snap.output_names[7] = "Phones 8".into();
+        snap.registers.insert(
+            rme_ucxii::ctl_to_reg(Control::CtlroomMainOut, Target::Global).unwrap(),
+            3,
+        );
+        snap.registers.insert(
+            rme_ucxii::ctl_to_reg(Control::CtlroomMainMono, Target::Global).unwrap(),
+            1,
+        );
+        snap.registers.insert(
+            rme_ucxii::ctl_to_reg(Control::CtlroomMuteEnable, Target::Global).unwrap(),
+            1,
+        );
+        snap.registers.insert(
+            rme_ucxii::ctl_to_reg(Control::CtlroomDimReduction, Target::Global).unwrap(),
+            (-200i16) as u16 as i16,
+        );
+        snap.registers.insert(
+            rme_ucxii::ctl_to_reg(Control::CtlroomDim, Target::Global).unwrap(),
+            1,
+        );
+        snap.registers.insert(
+            rme_ucxii::ctl_to_reg(Control::CtlroomRecallVolume, Target::Global).unwrap(),
+            (-120i16) as u16 as i16,
+        );
+        snap.rebuild_ui();
+        let live = control_room_from_snapshot(&snap);
+        assert_eq!(live.main_out, 3);
+        assert!(live.main_mono);
+        assert!(live.mute_enable);
+        assert!((live.dim_reduction_db + 20.0).abs() < 1e-5);
+        assert!(live.dim);
+        assert!((live.recall_volume_db + 12.0).abs() < 1e-5);
+
+        let labels = main_out_labels(Some(&snap));
+        assert_eq!(labels.len(), 11);
+        assert_eq!(labels[0], "Analog 1/2");
+        assert_eq!(labels[3], "Phones 7/8");
+        assert_eq!(labels[10], "None");
+        assert_eq!(main_out_index(-1), 10);
+        assert_eq!(main_out_value(10), -1);
+        assert_eq!(main_out_value(3), 3);
+
+        let mut after = live.clone();
+        after.main_out = -1;
+        after.main_mono = false;
+        after.dim = false;
+        after.dim_reduction_db = -6.0;
+        after.recall_volume_db = -3.5;
+        let writes = writes_for_control_room(&live, &after);
+        assert_eq!(
+            writes,
+            vec![
+                WriteOp::Set {
+                    ctl: Control::CtlroomMainOut,
+                    target: Target::Global,
+                    value: Value::Enum(-1),
+                },
+                WriteOp::Set {
+                    ctl: Control::CtlroomMainMono,
+                    target: Target::Global,
+                    value: Value::Bool(false),
+                },
+                WriteOp::Set {
+                    ctl: Control::CtlroomDimReduction,
+                    target: Target::Global,
+                    value: Value::Float(-6.0),
+                },
+                WriteOp::Set {
+                    ctl: Control::CtlroomDim,
+                    target: Target::Global,
+                    value: Value::Bool(false),
+                },
+                WriteOp::Set {
+                    ctl: Control::CtlroomRecallVolume,
+                    target: Target::Global,
+                    value: Value::Float(-3.5),
+                },
+            ]
+        );
+        apply_writes_locally(&mut snap, &writes);
+        let painted = control_room_from_snapshot(&snap);
+        assert_eq!(painted.main_out, -1);
+        assert!(!painted.main_mono);
+        assert!(painted.mute_enable);
+        assert!(!painted.dim);
+        assert!((painted.dim_reduction_db + 6.0).abs() < 1e-5);
+        assert!((painted.recall_volume_db + 3.5).abs() < 1e-5);
+        let _ = ControlRoomLive::default();
     }
 }

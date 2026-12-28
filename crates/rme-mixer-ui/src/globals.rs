@@ -1,4 +1,4 @@
-//! Right-hand MIDI, clock, hardware, reverb, and echo panel.
+//! Right-hand MIDI, clock, hardware, reverb, echo, and control room panel.
 
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::label::Label;
@@ -8,7 +8,8 @@ use gpui_kit::component::{ActiveTheme, IndexPath, Sizable as _};
 use gpui_kit::*;
 use rme_ucxii::DeviceId;
 
-use crate::bind::{ClockHardwareLive, ReverbEchoLive};
+use crate::bind::{ClockHardwareLive, ControlRoomLive, ReverbEchoLive};
+use crate::control_room::{ControlRoomEvent, ControlRoomPanel};
 use crate::fx::{ReverbEchoEvent, ReverbEchoPanel};
 use crate::host::midi_port_label;
 use crate::scale::scaled_px;
@@ -41,6 +42,7 @@ pub struct GlobalsPanel {
     standalone_arc: Entity<SelectState<SearchableVec<&'static str>>>,
     lock_keys: Entity<SelectState<SearchableVec<&'static str>>>,
     fx: Entity<ReverbEchoPanel>,
+    control_room: Entity<ControlRoomPanel>,
     midi_labels: Vec<String>,
     devices: Vec<DeviceId>,
     live: ClockHardwareLive,
@@ -62,10 +64,15 @@ impl GlobalsPanel {
         let standalone_arc = select_static(STANDALONE_ARC_LABELS, 0, window, cx);
         let lock_keys = select_static(LOCK_KEYS_LABELS, 0, window, cx);
         let fx = cx.new(|cx| ReverbEchoPanel::new(window, cx));
+        let control_room = cx.new(|cx| ControlRoomPanel::new(window, cx));
 
         let mut subscriptions = Vec::new();
         subscriptions.push(cx.subscribe(&fx, |_, _, event, cx| {
             let ReverbEchoEvent::Edited = event;
+            cx.emit(GlobalsPanelEvent::Edited);
+        }));
+        subscriptions.push(cx.subscribe(&control_room, |_, _, event, cx| {
+            let ControlRoomEvent::Edited = event;
             cx.emit(GlobalsPanelEvent::Edited);
         }));
         subscriptions.push(cx.subscribe(&midi, |this, _, event, cx| {
@@ -130,6 +137,7 @@ impl GlobalsPanel {
             standalone_arc,
             lock_keys,
             fx,
+            control_room,
             midi_labels: Vec::new(),
             devices: Vec::new(),
             live: ClockHardwareLive::default(),
@@ -144,6 +152,8 @@ impl GlobalsPanel {
         if (self.ui_scale - scale).abs() > f32::EPSILON {
             self.ui_scale = scale;
             self.fx
+                .update(cx, |panel, cx| panel.set_ui_scale(scale, cx));
+            self.control_room
                 .update(cx, |panel, cx| panel.set_ui_scale(scale, cx));
             cx.notify();
         }
@@ -164,6 +174,30 @@ impl GlobalsPanel {
     pub fn keep_dragged_fx(&self, live: &mut ReverbEchoLive, cx: &App) {
         let current = self.fx.read(cx).live();
         self.fx.read(cx).keep_dragged(live, &current);
+    }
+
+    pub fn control_room_live(&self, cx: &App) -> ControlRoomLive {
+        self.control_room.read(cx).live()
+    }
+
+    pub fn control_room_slider_dragging(&self, cx: &App) -> bool {
+        self.control_room.read(cx).slider_dragging()
+    }
+
+    pub fn keep_dragged_control_room(&self, live: &mut ControlRoomLive, cx: &App) {
+        let current = self.control_room.read(cx).live();
+        self.control_room.read(cx).keep_dragged(live, &current);
+    }
+
+    pub fn set_main_out_labels(
+        &mut self,
+        labels: Vec<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.control_room.update(cx, |panel, cx| {
+            panel.set_main_out_labels(labels, window, cx);
+        });
     }
 
     pub fn set_devices(
@@ -225,6 +259,17 @@ impl GlobalsPanel {
 
     pub fn apply_fx(&mut self, live: &ReverbEchoLive, window: &mut Window, cx: &mut Context<Self>) {
         self.fx.update(cx, |panel, cx| {
+            panel.apply_live(live, window, cx);
+        });
+    }
+
+    pub fn apply_control_room(
+        &mut self,
+        live: &ControlRoomLive,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.control_room.update(cx, |panel, cx| {
             panel.apply_live(live, window, cx);
         });
     }
@@ -379,7 +424,8 @@ impl Render for GlobalsPanel {
                         BoolField::RemapKeys,
                         cx,
                     ))
-                    .child(self.fx.clone()),
+                    .child(self.fx.clone())
+                    .child(self.control_room.clone()),
             )
             .child(
                 div()

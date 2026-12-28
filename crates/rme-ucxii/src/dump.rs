@@ -49,9 +49,13 @@ pub fn format_snapshot(state: &UcxiiState) -> String {
         state.globals.echo_type
     ));
     out.push_str(&format!(
-        "  control room: {}  dim: {}\n",
+        "  control room: {}  mono: {}  mute enable: {}  dim: {}  dim reduction: {:.1} dB  recall: {:.1} dB\n",
         state.globals.control_room_main_out_name.unwrap_or("?"),
-        state.globals.control_room_dim
+        state.globals.control_room_main_mono,
+        state.globals.control_room_mute_enable,
+        state.globals.control_room_dim,
+        state.globals.control_room_dim_reduction_db,
+        state.globals.control_room_recall_volume_db
     ));
 
     out.push_str("inputs:\n");
