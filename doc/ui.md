@@ -88,7 +88,8 @@ The mixer computes one scale from the window size:
 Pixel sizes are multiplied by that scale. Text follows the same scale
 through the window rem size. Rows still scroll horizontally if the scaled
 strips do not fit. The right-hand MIDI, Clock, Hardware, Reverb, and Echo
-panel stays beside those rows. The default window is 1600×1320 so the title, Submix,
+panel stays beside those rows. That panel scrolls vertically and shows a
+vertical scroll bar. The default window is 1600×1320 so the title, Submix,
 and three strip rows, including Output, fit without vertical scroll.
 `ui-test` uses the same control scale against its 1480×760 design window.
 Window position and size persist in `ui.toml` as `window_x`, `window_y`,

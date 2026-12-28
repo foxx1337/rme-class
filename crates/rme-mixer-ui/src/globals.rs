@@ -2,6 +2,7 @@
 
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::label::Label;
+use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
 use gpui_kit::component::select::{SearchableVec, Select, SelectEvent, SelectState};
 use gpui_kit::component::{ActiveTheme, IndexPath, Sizable as _};
 use gpui_kit::*;
@@ -14,6 +15,8 @@ use crate::scale::scaled_px;
 
 /// Fits the longest hardware label plus the chevron.
 const PANEL_WIDTH: Pixels = px(260.);
+/// Overlay track width used by gpui-kit's vertical scrollbar.
+const SCROLLBAR_GUTTER: Pixels = px(16.);
 const DROPDOWN_WIDTH: Pixels = px(148.);
 
 pub const CLOCK_SOURCE_LABELS: &[&str] = &["Internal", "Word Clock", "S/PDIF", "AES", "Optical"];
@@ -43,6 +46,7 @@ pub struct GlobalsPanel {
     live: ClockHardwareLive,
     applying: bool,
     ui_scale: f32,
+    scroll: ScrollHandle,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -131,6 +135,7 @@ impl GlobalsPanel {
             live: ClockHardwareLive::default(),
             applying: false,
             ui_scale: 1.0,
+            scroll: ScrollHandle::new(),
             _subscriptions: subscriptions,
         }
     }
@@ -260,108 +265,136 @@ impl Render for GlobalsPanel {
             format!("{} Hz", self.live.sample_rate)
         };
         let cc_mode = if self.live.cc_mode { "On" } else { "Off" };
+        let scroll = self.scroll.clone();
+        let gutter = scaled_px(SCROLLBAR_GUTTER, scale);
         div()
-            .id("globals-panel")
+            .id("globals-panel-frame")
+            .relative()
             .flex()
             .flex_col()
-            .gap_3()
-            .w(scaled_px(PANEL_WIDTH, scale))
+            .w(scaled_px(PANEL_WIDTH, scale) + gutter)
+            .h_full()
             .flex_none()
-            .overflow_y_scroll()
-            .p_2()
-            .border_1()
-            .border_color(theme.border)
-            .rounded_md()
-            .child(section_title("MIDI", muted))
-            .child(labeled_select(
-                "Port",
-                Select::new(&self.midi)
-                    .small()
-                    .menu_width(scaled_px(DROPDOWN_WIDTH, scale)),
-                scale,
-            ))
-            .child(section_title("Clock", muted))
-            .child(labeled_select(
-                "Source",
-                Select::new(&self.clock_source)
-                    .small()
-                    .menu_width(scaled_px(DROPDOWN_WIDTH, scale)),
-                scale,
-            ))
-            .child(readout("Sample Rate", sample, muted))
-            .child(flag(
-                "wck-out",
-                "W. Clock Out",
-                self.live.wck_out,
-                BoolField::WckOut,
-                cx,
-            ))
-            .child(flag(
-                "wck-single",
-                "W. Clock Single",
-                self.live.wck_single,
-                BoolField::WckSingle,
-                cx,
-            ))
-            .child(flag(
-                "wck-term",
-                "W. Clock Term.",
-                self.live.wck_term,
-                BoolField::WckTerm,
-                cx,
-            ))
-            .child(section_title("Hardware", muted))
-            .child(labeled_select(
-                "Optical Out",
-                Select::new(&self.optical_out)
-                    .small()
-                    .menu_width(scaled_px(DROPDOWN_WIDTH, scale)),
-                scale,
-            ))
-            .child(labeled_select(
-                "SPDIF Out",
-                Select::new(&self.spdif_out)
-                    .small()
-                    .menu_width(scaled_px(DROPDOWN_WIDTH, scale)),
-                scale,
-            ))
-            .child(readout("CC Mode", cc_mode.to_string(), muted))
-            .child(labeled_select(
-                "CC Mix",
-                Select::new(&self.cc_mix)
-                    .small()
-                    .menu_width(scaled_px(DROPDOWN_WIDTH, scale)),
-                scale,
-            ))
-            .child(flag(
-                "standalone-midi",
-                "Standalone MIDI",
-                self.live.standalone_midi,
-                BoolField::StandaloneMidi,
-                cx,
-            ))
-            .child(labeled_select(
-                "Standalone ARC",
-                Select::new(&self.standalone_arc)
-                    .small()
-                    .menu_width(scaled_px(DROPDOWN_WIDTH, scale)),
-                scale,
-            ))
-            .child(labeled_select(
-                "Lock Keys",
-                Select::new(&self.lock_keys)
-                    .small()
-                    .menu_width(scaled_px(DROPDOWN_WIDTH, scale)),
-                scale,
-            ))
-            .child(flag(
-                "remap-keys",
-                "Remap Keys",
-                self.live.remap_keys,
-                BoolField::RemapKeys,
-                cx,
-            ))
-            .child(self.fx.clone())
+            .overflow_hidden()
+            .child(
+                div()
+                    .id("globals-panel")
+                    .flex()
+                    .flex_col()
+                    .gap_3()
+                    .size_full()
+                    .overflow_y_scroll()
+                    .track_scroll(&scroll)
+                    .p_2()
+                    .pr(gutter)
+                    .border_1()
+                    .border_color(theme.border)
+                    .rounded_md()
+                    .child(section_title("MIDI", muted))
+                    .child(labeled_select(
+                        "Port",
+                        Select::new(&self.midi)
+                            .small()
+                            .menu_width(scaled_px(DROPDOWN_WIDTH, scale)),
+                        scale,
+                    ))
+                    .child(section_title("Clock", muted))
+                    .child(labeled_select(
+                        "Source",
+                        Select::new(&self.clock_source)
+                            .small()
+                            .menu_width(scaled_px(DROPDOWN_WIDTH, scale)),
+                        scale,
+                    ))
+                    .child(readout("Sample Rate", sample, muted))
+                    .child(flag(
+                        "wck-out",
+                        "W. Clock Out",
+                        self.live.wck_out,
+                        BoolField::WckOut,
+                        cx,
+                    ))
+                    .child(flag(
+                        "wck-single",
+                        "W. Clock Single",
+                        self.live.wck_single,
+                        BoolField::WckSingle,
+                        cx,
+                    ))
+                    .child(flag(
+                        "wck-term",
+                        "W. Clock Term.",
+                        self.live.wck_term,
+                        BoolField::WckTerm,
+                        cx,
+                    ))
+                    .child(section_title("Hardware", muted))
+                    .child(labeled_select(
+                        "Optical Out",
+                        Select::new(&self.optical_out)
+                            .small()
+                            .menu_width(scaled_px(DROPDOWN_WIDTH, scale)),
+                        scale,
+                    ))
+                    .child(labeled_select(
+                        "SPDIF Out",
+                        Select::new(&self.spdif_out)
+                            .small()
+                            .menu_width(scaled_px(DROPDOWN_WIDTH, scale)),
+                        scale,
+                    ))
+                    .child(readout("CC Mode", cc_mode.to_string(), muted))
+                    .child(labeled_select(
+                        "CC Mix",
+                        Select::new(&self.cc_mix)
+                            .small()
+                            .menu_width(scaled_px(DROPDOWN_WIDTH, scale)),
+                        scale,
+                    ))
+                    .child(flag(
+                        "standalone-midi",
+                        "Standalone MIDI",
+                        self.live.standalone_midi,
+                        BoolField::StandaloneMidi,
+                        cx,
+                    ))
+                    .child(labeled_select(
+                        "Standalone ARC",
+                        Select::new(&self.standalone_arc)
+                            .small()
+                            .menu_width(scaled_px(DROPDOWN_WIDTH, scale)),
+                        scale,
+                    ))
+                    .child(labeled_select(
+                        "Lock Keys",
+                        Select::new(&self.lock_keys)
+                            .small()
+                            .menu_width(scaled_px(DROPDOWN_WIDTH, scale)),
+                        scale,
+                    ))
+                    .child(flag(
+                        "remap-keys",
+                        "Remap Keys",
+                        self.live.remap_keys,
+                        BoolField::RemapKeys,
+                        cx,
+                    ))
+                    .child(self.fx.clone()),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .right_0()
+                    .bottom_0()
+                    .w(gutter)
+                    .child(
+                        Scrollbar::vertical(&scroll)
+                            .id("globals-panel-scrollbar")
+                            .mode(ScrollbarMode::Always)
+                            .viewport_from_layout(),
+                    ),
+            )
     }
 }
 
