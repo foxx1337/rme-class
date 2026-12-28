@@ -7,15 +7,17 @@ use gpui_kit::component::label::Label;
 use gpui_kit::component::select::{SearchableVec, Select, SelectEvent, SelectState};
 use gpui_kit::component::{ActiveTheme, IndexPath, Sizable as _, Theme, ThemeMode};
 use gpui_kit::*;
-use rme_ucxii::{MeterDemand, UcxiiState};
+use rme_ucxii::{DeviceId, MeterDemand, UcxiiState};
 
 use crate::bind::{
-    apply_writes_locally, capture_routing, category_for, live_from_snapshot, pair_names,
-    record_mix_writes, submix_labels, submix_output_index, submix_slot_for_output, writes_for_edit,
-    RowKind, WriteOp,
+    apply_writes_locally, capture_routing, category_for, clock_hardware_from_snapshot,
+    live_from_snapshot, pair_names, record_mix_writes, submix_labels, submix_output_index,
+    submix_slot_for_output, writes_for_clock_hardware, writes_for_edit, ClockHardwareLive, RowKind,
+    WriteOp,
 };
 use crate::config::{load as load_config, save as save_config, MixerConfig};
-use crate::host::{HostEvent, SessionHost};
+use crate::globals::{GlobalsPanel, GlobalsPanelEvent};
+use crate::host::{saved_port_matches, HostEvent, SessionHost};
 use crate::live::StripLive;
 use crate::scale::{scaled_px, window_scale, BASE_REM_PX, MIXER_DESIGN_HEIGHT, MIXER_DESIGN_WIDTH};
 use crate::strip::{ChannelStrip, ChannelStripEvent};
@@ -36,10 +38,15 @@ const HOLD_LOCAL_EDIT: Duration = Duration::from_millis(500);
 pub struct MixerApp {
     strips: Vec<RowStrip>,
     submix: Entity<SelectState<SearchableVec<&'static str>>>,
+    globals: Entity<GlobalsPanel>,
     config: MixerConfig,
     snapshot: Option<UcxiiState>,
     status: SharedString,
     host: SessionHost,
+    devices: Vec<DeviceId>,
+    opened: Option<DeviceId>,
+    clock_live: ClockHardwareLive,
+    clock_held: Option<(ClockHardwareLive, Instant)>,
     applying: bool,
     pending_apply: bool,
     persist_dirty: bool,
@@ -105,7 +112,12 @@ impl MixerApp {
             cx.notify();
         });
 
-        let mut subscriptions = vec![submix_observe];
+        let globals = cx.new(|cx| GlobalsPanel::new(window, cx));
+        let globals_observe = cx.subscribe(&globals, |this, _, event, cx| {
+            this.on_globals_event(event, cx);
+        });
+
+        let mut subscriptions = vec![submix_observe, globals_observe];
         for (index, row) in strips.iter().enumerate() {
             subscriptions.push(cx.subscribe(&row.strip, move |this, _, event, cx| {
                 this.on_strip_event(index, event, cx);
@@ -140,10 +152,15 @@ impl MixerApp {
         Self {
             strips,
             submix,
+            globals,
             config,
             snapshot: None,
             status: "Looking for Fireface UCX II…".into(),
             host,
+            devices: Vec::new(),
+            opened: None,
+            clock_live: ClockHardwareLive::default(),
+            clock_held: None,
             applying: false,
             pending_apply: false,
             persist_dirty: false,
@@ -161,6 +178,20 @@ impl MixerApp {
             match event {
                 HostEvent::Status(status) => {
                     self.status = status.into();
+                }
+                HostEvent::Devices(devices) => {
+                    self.devices = devices;
+                    self.pending_apply = true;
+                }
+                HostEvent::Opened(id) => {
+                    self.opened = Some(id.clone());
+                    if !self.config.has_saved_midi() || saved_port_matches(&self.config, &id) {
+                        self.config
+                            .remember_midi_port(id.serial.as_deref(), &id.name, &id.hw_name);
+                        self.host.set_config(self.config.clone());
+                        self.persist_dirty = true;
+                    }
+                    self.pending_apply = true;
                 }
                 HostEvent::Snapshot(snap) => {
                     if !self.any_fader_dragging(cx) {
@@ -184,11 +215,13 @@ impl MixerApp {
     }
 
     fn apply_snapshot(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.sync_midi_panel(window, cx);
         let Some(snap) = self.snapshot.clone() else {
             self.pending_apply = false;
             return;
         };
         self.applying = true;
+        self.apply_clock_hardware(&snap, window, cx);
         let submix = self.config.submix.min(19) as usize;
         let submix_stereo = snap.mix.output_stereo[submix] || snap.outputs[submix].stereo;
         for row in &mut self.strips {
@@ -289,6 +322,92 @@ impl MixerApp {
             self.persist_dirty = true;
         }
         cx.notify();
+    }
+
+    fn on_globals_event(&mut self, event: &GlobalsPanelEvent, cx: &mut Context<Self>) {
+        if self.applying {
+            return;
+        }
+        match event {
+            GlobalsPanelEvent::Midi(label) => {
+                let Some(id) = self.globals.read(cx).device_for_label(label) else {
+                    return;
+                };
+                if self
+                    .opened
+                    .as_ref()
+                    .is_some_and(|opened| saved_port_matches_ids(opened, &id))
+                    && saved_port_matches(&self.config, &id)
+                {
+                    return;
+                }
+                self.config
+                    .remember_midi_port(id.serial.as_deref(), &id.name, &id.hw_name);
+                self.host.set_config(self.config.clone());
+                self.persist_dirty = true;
+                self.flush_config();
+                self.status = format!("Opening {}…", id).into();
+            }
+            GlobalsPanelEvent::Edited => {
+                let live = self.globals.read(cx).live();
+                if live.same_controls(&self.clock_live) {
+                    return;
+                }
+                let writes = writes_for_clock_hardware(&self.clock_live, &live);
+                self.clock_held = Some((live.clone(), Instant::now()));
+                self.clock_live = live;
+                if let Some(snap) = self.snapshot.as_mut() {
+                    apply_writes_locally(snap, &writes);
+                }
+                self.host.send_writes(writes);
+            }
+        }
+        cx.notify();
+    }
+
+    fn apply_clock_hardware(
+        &mut self,
+        snap: &UcxiiState,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let mut live = clock_hardware_from_snapshot(snap);
+        if let Some((held, at)) = self.clock_held.clone() {
+            if at.elapsed() < HOLD_LOCAL_EDIT && !live.same_controls(&held) {
+                live.clock_source = held.clock_source;
+                live.wck_out = held.wck_out;
+                live.wck_single = held.wck_single;
+                live.wck_term = held.wck_term;
+                live.optical_out = held.optical_out;
+                live.spdif_out = held.spdif_out;
+                live.cc_mix = held.cc_mix;
+                live.standalone_midi = held.standalone_midi;
+                live.standalone_arc = held.standalone_arc;
+                live.lock_keys = held.lock_keys;
+                live.remap_keys = held.remap_keys;
+            } else {
+                self.clock_held = None;
+            }
+        }
+        if live != self.clock_live {
+            self.globals.update(cx, |panel, cx| {
+                panel.apply_live(&live, window, cx);
+            });
+            self.clock_live = live;
+        }
+    }
+
+    fn sync_midi_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let selected = self.opened.clone().or_else(|| {
+            self.devices
+                .iter()
+                .find(|id| saved_port_matches(&self.config, id))
+                .cloned()
+        });
+        let devices = self.devices.clone();
+        self.globals.update(cx, |panel, cx| {
+            panel.set_devices(devices, selected.as_ref(), window, cx);
+        });
     }
 
     fn refresh_meter_demand(&self, cx: &App) {
@@ -418,11 +537,13 @@ impl Render for MixerApp {
             row.strip
                 .update(cx, |strip, cx| strip.set_ui_scale(scale, cx));
         }
+        self.globals
+            .update(cx, |panel, cx| panel.set_ui_scale(scale, cx));
         let theme = cx.theme();
         self.remember_window_bounds(window);
         div()
             .flex()
-            .flex_col()
+            .flex_row()
             .size_full()
             .gap_3()
             .p_3()
@@ -431,50 +552,64 @@ impl Render for MixerApp {
             .child(
                 div()
                     .flex()
-                    .items_center()
-                    .justify_between()
+                    .flex_col()
+                    .flex_1()
                     .gap_3()
+                    .min_w(px(0.))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap_3()
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap_3()
+                                    .child(Label::new("Fireface UCX II"))
+                                    .child(
+                                        Label::new(self.status.clone())
+                                            .text_color(theme.muted_foreground),
+                                    ),
+                            )
+                            .child(
+                                Checkbox::new("theme-dark")
+                                    .small()
+                                    .label("Dark")
+                                    .checked(self.config.dark)
+                                    .on_change(cx.listener(|this, checked: &bool, window, cx| {
+                                        this.config.dark = *checked;
+                                        apply_theme(this.config.dark, window, cx);
+                                        this.flush_config();
+                                        cx.notify();
+                                    })),
+                            ),
+                    )
                     .child(
                         div()
                             .flex()
                             .items_center()
                             .gap_3()
-                            .child(Label::new("Fireface UCX II"))
+                            .child(Label::new("Submix"))
                             .child(
-                                Label::new(self.status.clone()).text_color(theme.muted_foreground),
+                                div().w(scaled_px(SUBMIX_WIDTH, scale)).child(
+                                    Select::new(&self.submix)
+                                        .small()
+                                        .menu_width(scaled_px(SUBMIX_WIDTH, scale)),
+                                ),
                             ),
                     )
-                    .child(
-                        Checkbox::new("theme-dark")
-                            .small()
-                            .label("Dark")
-                            .checked(self.config.dark)
-                            .on_change(cx.listener(|this, checked: &bool, window, cx| {
-                                this.config.dark = *checked;
-                                apply_theme(this.config.dark, window, cx);
-                                this.flush_config();
-                                cx.notify();
-                            })),
-                    ),
+                    .child(self.row_view("Input", RowKind::Input, theme.muted_foreground))
+                    .child(self.row_view("Playback", RowKind::Playback, theme.muted_foreground))
+                    .child(self.row_view("Output", RowKind::Output, theme.muted_foreground)),
             )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_3()
-                    .child(Label::new("Submix"))
-                    .child(
-                        div().w(scaled_px(SUBMIX_WIDTH, scale)).child(
-                            Select::new(&self.submix)
-                                .small()
-                                .menu_width(scaled_px(SUBMIX_WIDTH, scale)),
-                        ),
-                    ),
-            )
-            .child(self.row_view("Input", RowKind::Input, theme.muted_foreground))
-            .child(self.row_view("Playback", RowKind::Playback, theme.muted_foreground))
-            .child(self.row_view("Output", RowKind::Output, theme.muted_foreground))
+            .child(self.globals.clone())
     }
+}
+
+fn saved_port_matches_ids(a: &DeviceId, b: &DeviceId) -> bool {
+    a.hw_name == b.hw_name || (a.serial.is_some() && a.serial == b.serial)
 }
 
 fn playback_snapshot_blank(snap: &UcxiiState) -> bool {

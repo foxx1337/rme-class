@@ -1656,6 +1656,173 @@ pub fn apply_write(session: &rme_ucxii::Session, op: &WriteOp) -> rme_ucxii::Res
     }
 }
 
+/// Clock and hardware values shown in the right-hand panel.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ClockHardwareLive {
+    pub clock_source: i16,
+    pub sample_rate: u32,
+    pub wck_out: bool,
+    pub wck_single: bool,
+    pub wck_term: bool,
+    pub optical_out: i16,
+    pub spdif_out: i16,
+    pub cc_mode: bool,
+    pub cc_mix: i16,
+    pub standalone_midi: bool,
+    pub standalone_arc: i16,
+    pub lock_keys: i16,
+    pub remap_keys: bool,
+}
+
+impl Default for ClockHardwareLive {
+    fn default() -> Self {
+        Self {
+            clock_source: 0,
+            sample_rate: 0,
+            wck_out: false,
+            wck_single: false,
+            wck_term: false,
+            optical_out: 0,
+            spdif_out: 0,
+            cc_mode: false,
+            cc_mix: 0,
+            standalone_midi: false,
+            standalone_arc: 0,
+            lock_keys: 0,
+            remap_keys: false,
+        }
+    }
+}
+
+impl ClockHardwareLive {
+    /// Writable controls only. Sample rate and CC mode stay read-only.
+    pub fn same_controls(&self, other: &Self) -> bool {
+        self.clock_source == other.clock_source
+            && self.wck_out == other.wck_out
+            && self.wck_single == other.wck_single
+            && self.wck_term == other.wck_term
+            && self.optical_out == other.optical_out
+            && self.spdif_out == other.spdif_out
+            && self.cc_mix == other.cc_mix
+            && self.standalone_midi == other.standalone_midi
+            && self.standalone_arc == other.standalone_arc
+            && self.lock_keys == other.lock_keys
+            && self.remap_keys == other.remap_keys
+    }
+}
+
+pub fn clock_hardware_from_snapshot(snap: &UcxiiState) -> ClockHardwareLive {
+    ClockHardwareLive {
+        clock_source: snap.globals.clock_source,
+        sample_rate: snap.globals.sample_rate,
+        wck_out: snap.globals.clock_wck_out,
+        wck_single: snap.globals.clock_wck_single,
+        wck_term: snap.globals.clock_wck_term,
+        optical_out: snap.globals.optical_out,
+        spdif_out: snap.globals.spdif_out,
+        cc_mode: snap.globals.cc_mode,
+        cc_mix: snap.globals.cc_mix,
+        standalone_midi: snap.globals.standalone_midi,
+        standalone_arc: snap.globals.standalone_arc,
+        lock_keys: snap.globals.lock_keys,
+        remap_keys: snap.globals.remap_keys,
+    }
+}
+
+pub fn writes_for_clock_hardware(
+    before: &ClockHardwareLive,
+    after: &ClockHardwareLive,
+) -> Vec<WriteOp> {
+    let mut writes = Vec::new();
+    push_global_enum(
+        &mut writes,
+        Control::ClockSource,
+        before.clock_source,
+        after.clock_source,
+    );
+    push_global_bool(
+        &mut writes,
+        Control::ClockWckOut,
+        before.wck_out,
+        after.wck_out,
+    );
+    push_global_bool(
+        &mut writes,
+        Control::ClockWckSingle,
+        before.wck_single,
+        after.wck_single,
+    );
+    push_global_bool(
+        &mut writes,
+        Control::ClockWckTerm,
+        before.wck_term,
+        after.wck_term,
+    );
+    push_global_enum(
+        &mut writes,
+        Control::HardwareOpticalOut,
+        before.optical_out,
+        after.optical_out,
+    );
+    push_global_enum(
+        &mut writes,
+        Control::HardwareSpdifOut,
+        before.spdif_out,
+        after.spdif_out,
+    );
+    push_global_enum(
+        &mut writes,
+        Control::HardwareCcMix,
+        before.cc_mix,
+        after.cc_mix,
+    );
+    push_global_bool(
+        &mut writes,
+        Control::HardwareStandaloneMidi,
+        before.standalone_midi,
+        after.standalone_midi,
+    );
+    push_global_enum(
+        &mut writes,
+        Control::HardwareStandaloneArc,
+        before.standalone_arc,
+        after.standalone_arc,
+    );
+    push_global_enum(
+        &mut writes,
+        Control::HardwareLockKeys,
+        before.lock_keys,
+        after.lock_keys,
+    );
+    push_global_bool(
+        &mut writes,
+        Control::HardwareRemapKeys,
+        before.remap_keys,
+        after.remap_keys,
+    );
+    writes
+}
+
+fn push_global_bool(writes: &mut Vec<WriteOp>, ctl: Control, before: bool, after: bool) {
+    if before != after {
+        writes.push(WriteOp::Set {
+            ctl,
+            target: Target::Global,
+            value: Value::Bool(after),
+        });
+    }
+}
+
+fn push_global_enum(writes: &mut Vec<WriteOp>, ctl: Control, before: i16, after: i16) {
+    if before != after {
+        writes.push(WriteOp::Set {
+            ctl,
+            target: Target::Global,
+            value: Value::Enum(after as i32),
+        });
+    }
+}
+
 pub fn submix_labels() -> Vec<&'static str> {
     vec![
         "Analog 1/2",
@@ -1685,8 +1852,9 @@ pub fn submix_slot_for_output(output: u8) -> usize {
 mod tests {
     use super::{
         apply_mix_writes_locally, apply_saved_routing, apply_write, apply_writes_locally,
-        capture_routing, coalesce_writes, live_from_snapshot, record_mix_writes, submix_labels,
-        submix_output_index, submix_slot_for_output, writes_for_edit, RowKind, WriteOp,
+        capture_routing, clock_hardware_from_snapshot, coalesce_writes, live_from_snapshot,
+        record_mix_writes, submix_labels, submix_output_index, submix_slot_for_output,
+        writes_for_clock_hardware, writes_for_edit, ClockHardwareLive, RowKind, WriteOp,
     };
     use crate::config::{MixerConfig, SavedRouting, SavedSend};
     use rme_ucxii::map::mix_level_reg;
@@ -2634,5 +2802,57 @@ mod tests {
         assert!(!config.output_mute[0]);
         assert!(config.output_mute[1]);
         assert!((config.output_unmute_db[1] + 9.0).abs() < 0.05);
+    }
+
+    #[test]
+    fn clock_hardware_snapshot_and_local_write() {
+        let mut snap = UcxiiState::new();
+        let source = rme_ucxii::ctl_to_reg(Control::ClockSource, Target::Global).unwrap();
+        let rate = rme_ucxii::ctl_to_reg(Control::ClockSamplerate, Target::Global).unwrap();
+        let wck = rme_ucxii::ctl_to_reg(Control::ClockWckOut, Target::Global).unwrap();
+        let optical = rme_ucxii::ctl_to_reg(Control::HardwareOpticalOut, Target::Global).unwrap();
+        let cc_mode = rme_ucxii::ctl_to_reg(Control::HardwareCcMode, Target::Global).unwrap();
+        snap.registers.insert(source, 2);
+        snap.registers.insert(rate, 2);
+        snap.registers.insert(wck, 1);
+        snap.registers.insert(optical, 1);
+        snap.registers.insert(cc_mode, 1);
+        snap.sample_rate = 48000;
+        snap.rebuild_ui();
+        let live = clock_hardware_from_snapshot(&snap);
+        assert_eq!(live.clock_source, 2);
+        assert_eq!(live.sample_rate, 48000);
+        assert!(live.wck_out);
+        assert_eq!(live.optical_out, 1);
+        assert!(live.cc_mode);
+
+        let mut after = live.clone();
+        after.clock_source = 0;
+        after.wck_out = false;
+        after.cc_mode = false;
+        after.sample_rate = 44100;
+        let writes = writes_for_clock_hardware(&live, &after);
+        assert_eq!(
+            writes,
+            vec![
+                WriteOp::Set {
+                    ctl: Control::ClockSource,
+                    target: Target::Global,
+                    value: Value::Enum(0),
+                },
+                WriteOp::Set {
+                    ctl: Control::ClockWckOut,
+                    target: Target::Global,
+                    value: Value::Bool(false),
+                },
+            ]
+        );
+        apply_writes_locally(&mut snap, &writes);
+        let painted = clock_hardware_from_snapshot(&snap);
+        assert_eq!(painted.clock_source, 0);
+        assert!(!painted.wck_out);
+        assert!(painted.cc_mode);
+        assert_eq!(painted.sample_rate, 48000);
+        let _ = ClockHardwareLive::default();
     }
 }

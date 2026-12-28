@@ -1,0 +1,446 @@
+//! Right-hand MIDI, clock, and hardware panel.
+
+use gpui_kit::component::checkbox::Checkbox;
+use gpui_kit::component::label::Label;
+use gpui_kit::component::select::{SearchableVec, Select, SelectEvent, SelectState};
+use gpui_kit::component::{ActiveTheme, IndexPath, Sizable as _};
+use gpui_kit::*;
+use rme_ucxii::DeviceId;
+
+use crate::bind::ClockHardwareLive;
+use crate::host::midi_port_label;
+use crate::scale::scaled_px;
+
+/// Fits the longest hardware label plus the chevron.
+const PANEL_WIDTH: Pixels = px(260.);
+const DROPDOWN_WIDTH: Pixels = px(148.);
+
+pub const CLOCK_SOURCE_LABELS: &[&str] = &["Internal", "Word Clock", "S/PDIF", "AES", "Optical"];
+pub const OPTICAL_OUT_LABELS: &[&str] = &["ADAT", "S/PDIF"];
+pub const SPDIF_OUT_LABELS: &[&str] = &["Consumer", "Professional"];
+pub const CC_MIX_LABELS: &[&str] = &["TotalMix", "6 ch. + phones", "8 ch.", "20 ch."];
+pub const STANDALONE_ARC_LABELS: &[&str] = &["Volume", "1s op", "Normal"];
+pub const LOCK_KEYS_LABELS: &[&str] = &["Off", "Keys", "All"];
+
+#[derive(Clone, Debug)]
+pub enum GlobalsPanelEvent {
+    Midi(String),
+    Edited,
+}
+
+pub struct GlobalsPanel {
+    midi: Entity<SelectState<SearchableVec<String>>>,
+    clock_source: Entity<SelectState<SearchableVec<&'static str>>>,
+    optical_out: Entity<SelectState<SearchableVec<&'static str>>>,
+    spdif_out: Entity<SelectState<SearchableVec<&'static str>>>,
+    cc_mix: Entity<SelectState<SearchableVec<&'static str>>>,
+    standalone_arc: Entity<SelectState<SearchableVec<&'static str>>>,
+    lock_keys: Entity<SelectState<SearchableVec<&'static str>>>,
+    midi_labels: Vec<String>,
+    devices: Vec<DeviceId>,
+    live: ClockHardwareLive,
+    applying: bool,
+    ui_scale: f32,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl EventEmitter<GlobalsPanelEvent> for GlobalsPanel {}
+
+impl GlobalsPanel {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let midi = select_strings(Vec::new(), None, window, cx);
+        let clock_source = select_static(CLOCK_SOURCE_LABELS, 0, window, cx);
+        let optical_out = select_static(OPTICAL_OUT_LABELS, 0, window, cx);
+        let spdif_out = select_static(SPDIF_OUT_LABELS, 0, window, cx);
+        let cc_mix = select_static(CC_MIX_LABELS, 0, window, cx);
+        let standalone_arc = select_static(STANDALONE_ARC_LABELS, 0, window, cx);
+        let lock_keys = select_static(LOCK_KEYS_LABELS, 0, window, cx);
+
+        let mut subscriptions = Vec::new();
+        subscriptions.push(cx.subscribe(&midi, |this, _, event, cx| {
+            if this.applying {
+                return;
+            }
+            let SelectEvent::Confirm(value) = event;
+            if let Some(label) = value {
+                cx.emit(GlobalsPanelEvent::Midi(label.clone()));
+            }
+        }));
+        subscriptions.push(subscribe_enum(
+            cx,
+            &clock_source,
+            CLOCK_SOURCE_LABELS,
+            |live, index| {
+                live.clock_source = index;
+            },
+        ));
+        subscriptions.push(subscribe_enum(
+            cx,
+            &optical_out,
+            OPTICAL_OUT_LABELS,
+            |live, index| {
+                live.optical_out = index;
+            },
+        ));
+        subscriptions.push(subscribe_enum(
+            cx,
+            &spdif_out,
+            SPDIF_OUT_LABELS,
+            |live, index| {
+                live.spdif_out = index;
+            },
+        ));
+        subscriptions.push(subscribe_enum(cx, &cc_mix, CC_MIX_LABELS, |live, index| {
+            live.cc_mix = index;
+        }));
+        subscriptions.push(subscribe_enum(
+            cx,
+            &standalone_arc,
+            STANDALONE_ARC_LABELS,
+            |live, index| {
+                live.standalone_arc = index;
+            },
+        ));
+        subscriptions.push(subscribe_enum(
+            cx,
+            &lock_keys,
+            LOCK_KEYS_LABELS,
+            |live, index| {
+                live.lock_keys = index;
+            },
+        ));
+
+        Self {
+            midi,
+            clock_source,
+            optical_out,
+            spdif_out,
+            cc_mix,
+            standalone_arc,
+            lock_keys,
+            midi_labels: Vec::new(),
+            devices: Vec::new(),
+            live: ClockHardwareLive::default(),
+            applying: false,
+            ui_scale: 1.0,
+            _subscriptions: subscriptions,
+        }
+    }
+
+    pub fn set_ui_scale(&mut self, scale: f32, cx: &mut Context<Self>) {
+        if (self.ui_scale - scale).abs() > f32::EPSILON {
+            self.ui_scale = scale;
+            cx.notify();
+        }
+    }
+
+    pub fn live(&self) -> ClockHardwareLive {
+        self.live.clone()
+    }
+
+    pub fn set_devices(
+        &mut self,
+        devices: Vec<DeviceId>,
+        selected: Option<&DeviceId>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let labels: Vec<String> = devices.iter().map(midi_port_label).collect();
+        let selected_index = selected.and_then(|want| {
+            devices
+                .iter()
+                .position(|id| id.hw_name == want.hw_name || same_identity(id, want))
+        });
+        self.devices = devices;
+        if labels != self.midi_labels {
+            self.midi_labels = labels.clone();
+            self.applying = true;
+            self.midi.update(cx, |select, cx| {
+                select.set_items(SearchableVec::new(labels), window, cx);
+                select.set_selected_index(selected_index.map(IndexPath::new), window, cx);
+            });
+            self.applying = false;
+        } else {
+            self.applying = true;
+            self.midi.update(cx, |select, cx| {
+                select.set_selected_index(selected_index.map(IndexPath::new), window, cx);
+            });
+            self.applying = false;
+        }
+        cx.notify();
+    }
+
+    pub fn device_for_label(&self, label: &str) -> Option<DeviceId> {
+        self.midi_labels
+            .iter()
+            .position(|item| item == label)
+            .and_then(|index| self.devices.get(index).cloned())
+    }
+
+    pub fn apply_live(
+        &mut self,
+        live: &ClockHardwareLive,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.live = live.clone();
+        self.applying = true;
+        set_enum(&self.clock_source, live.clock_source, window, cx);
+        set_enum(&self.optical_out, live.optical_out, window, cx);
+        set_enum(&self.spdif_out, live.spdif_out, window, cx);
+        set_enum(&self.cc_mix, live.cc_mix, window, cx);
+        set_enum(&self.standalone_arc, live.standalone_arc, window, cx);
+        set_enum(&self.lock_keys, live.lock_keys, window, cx);
+        self.applying = false;
+        cx.notify();
+    }
+
+    fn toggle(&mut self, field: BoolField, on: bool, cx: &mut Context<Self>) {
+        if self.applying {
+            return;
+        }
+        match field {
+            BoolField::WckOut => self.live.wck_out = on,
+            BoolField::WckSingle => self.live.wck_single = on,
+            BoolField::WckTerm => self.live.wck_term = on,
+            BoolField::StandaloneMidi => self.live.standalone_midi = on,
+            BoolField::RemapKeys => self.live.remap_keys = on,
+        }
+        cx.emit(GlobalsPanelEvent::Edited);
+        cx.notify();
+    }
+}
+
+#[derive(Clone, Copy)]
+enum BoolField {
+    WckOut,
+    WckSingle,
+    WckTerm,
+    StandaloneMidi,
+    RemapKeys,
+}
+
+impl Render for GlobalsPanel {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme();
+        let scale = self.ui_scale;
+        let muted = theme.muted_foreground;
+        let sample = if self.live.sample_rate == 0 {
+            "—".to_string()
+        } else {
+            format!("{} Hz", self.live.sample_rate)
+        };
+        let cc_mode = if self.live.cc_mode { "On" } else { "Off" };
+        div()
+            .id("globals-panel")
+            .flex()
+            .flex_col()
+            .gap_3()
+            .w(scaled_px(PANEL_WIDTH, scale))
+            .flex_none()
+            .overflow_y_scroll()
+            .p_2()
+            .border_1()
+            .border_color(theme.border)
+            .rounded_md()
+            .child(section_title("MIDI", muted))
+            .child(labeled_select(
+                "Port",
+                Select::new(&self.midi)
+                    .small()
+                    .menu_width(scaled_px(DROPDOWN_WIDTH, scale)),
+                scale,
+            ))
+            .child(section_title("Clock", muted))
+            .child(labeled_select(
+                "Source",
+                Select::new(&self.clock_source)
+                    .small()
+                    .menu_width(scaled_px(DROPDOWN_WIDTH, scale)),
+                scale,
+            ))
+            .child(readout("Sample Rate", sample, muted))
+            .child(flag(
+                "wck-out",
+                "W. Clock Out",
+                self.live.wck_out,
+                BoolField::WckOut,
+                cx,
+            ))
+            .child(flag(
+                "wck-single",
+                "W. Clock Single",
+                self.live.wck_single,
+                BoolField::WckSingle,
+                cx,
+            ))
+            .child(flag(
+                "wck-term",
+                "W. Clock Term.",
+                self.live.wck_term,
+                BoolField::WckTerm,
+                cx,
+            ))
+            .child(section_title("Hardware", muted))
+            .child(labeled_select(
+                "Optical Out",
+                Select::new(&self.optical_out)
+                    .small()
+                    .menu_width(scaled_px(DROPDOWN_WIDTH, scale)),
+                scale,
+            ))
+            .child(labeled_select(
+                "SPDIF Out",
+                Select::new(&self.spdif_out)
+                    .small()
+                    .menu_width(scaled_px(DROPDOWN_WIDTH, scale)),
+                scale,
+            ))
+            .child(readout("CC Mode", cc_mode.to_string(), muted))
+            .child(labeled_select(
+                "CC Mix",
+                Select::new(&self.cc_mix)
+                    .small()
+                    .menu_width(scaled_px(DROPDOWN_WIDTH, scale)),
+                scale,
+            ))
+            .child(flag(
+                "standalone-midi",
+                "Standalone MIDI",
+                self.live.standalone_midi,
+                BoolField::StandaloneMidi,
+                cx,
+            ))
+            .child(labeled_select(
+                "Standalone ARC",
+                Select::new(&self.standalone_arc)
+                    .small()
+                    .menu_width(scaled_px(DROPDOWN_WIDTH, scale)),
+                scale,
+            ))
+            .child(labeled_select(
+                "Lock Keys",
+                Select::new(&self.lock_keys)
+                    .small()
+                    .menu_width(scaled_px(DROPDOWN_WIDTH, scale)),
+                scale,
+            ))
+            .child(flag(
+                "remap-keys",
+                "Remap Keys",
+                self.live.remap_keys,
+                BoolField::RemapKeys,
+                cx,
+            ))
+    }
+}
+
+fn section_title(title: &'static str, muted: Hsla) -> impl IntoElement {
+    Label::new(title).text_color(muted)
+}
+
+fn labeled_select(label: &'static str, select: impl IntoElement, _scale: f32) -> impl IntoElement {
+    div()
+        .flex()
+        .flex_col()
+        .gap_1()
+        .child(Label::new(label))
+        .child(select)
+}
+
+fn readout(label: &'static str, value: String, muted: Hsla) -> impl IntoElement {
+    div()
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap_2()
+        .child(Label::new(label))
+        .child(Label::new(value).text_color(muted))
+}
+
+fn flag(
+    id: &'static str,
+    label: &'static str,
+    checked: bool,
+    field: BoolField,
+    cx: &mut Context<GlobalsPanel>,
+) -> impl IntoElement {
+    Checkbox::new(id)
+        .small()
+        .label(label)
+        .checked(checked)
+        .on_change(cx.listener(move |this, on: &bool, _, cx| {
+            this.toggle(field, *on, cx);
+        }))
+}
+
+fn select_static(
+    labels: &'static [&'static str],
+    index: usize,
+    window: &mut Window,
+    cx: &mut Context<GlobalsPanel>,
+) -> Entity<SelectState<SearchableVec<&'static str>>> {
+    cx.new(|cx| {
+        SelectState::new(
+            SearchableVec::new(labels.to_vec()),
+            Some(IndexPath::new(index)),
+            window,
+            cx,
+        )
+    })
+}
+
+fn select_strings(
+    labels: Vec<String>,
+    index: Option<usize>,
+    window: &mut Window,
+    cx: &mut Context<GlobalsPanel>,
+) -> Entity<SelectState<SearchableVec<String>>> {
+    cx.new(|cx| {
+        SelectState::new(
+            SearchableVec::new(labels),
+            index.map(IndexPath::new),
+            window,
+            cx,
+        )
+    })
+}
+
+fn subscribe_enum(
+    cx: &mut Context<GlobalsPanel>,
+    select: &Entity<SelectState<SearchableVec<&'static str>>>,
+    labels: &'static [&'static str],
+    assign: fn(&mut ClockHardwareLive, i16),
+) -> Subscription {
+    cx.subscribe(select, move |this, _, event, cx| {
+        if this.applying {
+            return;
+        }
+        let SelectEvent::Confirm(value) = event;
+        if let Some(name) = value {
+            if let Some(index) = labels.iter().position(|label| label == name) {
+                assign(&mut this.live, index as i16);
+                cx.emit(GlobalsPanelEvent::Edited);
+                cx.notify();
+            }
+        }
+    })
+}
+
+fn set_enum(
+    select: &Entity<SelectState<SearchableVec<&'static str>>>,
+    value: i16,
+    window: &mut Window,
+    cx: &mut Context<GlobalsPanel>,
+) {
+    let index = value.max(0) as usize;
+    select.update(cx, |select, cx| {
+        select.set_selected_index(Some(IndexPath::new(index)), window, cx);
+    });
+}
+
+fn same_identity(a: &DeviceId, b: &DeviceId) -> bool {
+    a.hw_name == b.hw_name
+        || (a.serial.is_some() && a.serial == b.serial)
+        || (a.serial.is_none() && b.serial.is_none() && a.name == b.name)
+}

@@ -19,17 +19,36 @@ cargo run -p rme-class
 cargo run -p rme-class -- --mixer
 ```
 
-It opens the first Fireface UCX II, shows connection status in the chrome,
-and retries after disconnect. On disconnect the mixer drops that session.
-While the card is gone it waits until discovery lists the UCX II again,
-then opens a new session, refreshes, and writes saved routing, the same
-way process start does. Input and playback faders write mix sends to
+A right-hand panel holds MIDI, Clock, and Hardware. The MIDI dropdown
+lists discovered Fireface UCX II ports. Choosing a port stores
+`midi_serial`, `midi_name`, and `midi_hw_name` in `ui.toml` and opens
+that port. Serial is the identity that survives a card-index change.
+If `ui.toml` has no saved port, the mixer opens the first discovered
+UCX II and then stores that identity. If the saved port is missing,
+the chrome says so, the mixer stays usable, and no other UCX II is
+opened in its place. Discovery lists ports without claiming the MIDI
+node. Connection status stays on the title row. The mixer retries the
+chosen port after disconnect. On disconnect the mixer drops that session.
+While the card is gone it waits until discovery lists that same UCX II
+again, then opens a new session, refreshes, and writes saved routing,
+the same way process start does.
+
+Clock shows Source, a read-only Sample Rate, and W. Clock Out, Single,
+and Term. Hardware shows Optical Out, SPDIF Out, read-only CC Mode,
+CC Mix, Standalone MIDI, Standalone ARC, Lock Keys, and Remap Keys.
+Those writable controls follow the card after refresh. Sample Rate and
+CC Mode are labels. Loopback, EQ/Dyn record, and DSP load stay off this
+panel.
+
+Input and playback faders write mix sends to
 the selected Submix. Mix writes update the local mix model immediately.
 Output faders write output volume. Every control write, including
-Dynamics, buttons, dropdowns, and checkboxes, updates the local snapshot
-before the card write, the same way mix writes do. A later card echo may
-still confirm the value. Until the card agrees, a stale read does not
-restore the previous value, and the mixer keeps the value the user set.
+Dynamics, clock, hardware, buttons, dropdowns, and checkboxes, updates
+the local snapshot before the card write, the same way mix writes do. A
+later card echo may still confirm the value. Until the card agrees, a
+stale read does not restore the previous value, and the mixer keeps the
+value the user set. Clock and hardware keep that local hold for 500 ms,
+the same way strip controls do.
 While any slider is being dragged, a card snapshot does not overwrite
 that slider. The card value is applied after
 the drag ends. During a drag the mixer keeps only the latest value for
@@ -41,7 +60,8 @@ Dynamics and Auto Level meters are requested only while a D pop-out is
 open. The Submix dropdown is 140 px wide at scale 1. A Dark checkbox on the title row
 switches the theme. UI-only choices persist in `$XDG_CONFIG_HOME/rme-mixer/ui.toml`, or
 `~/.config/rme-mixer/ui.toml`. The `dark` key restores the theme on launch.
-Mix routing is stored beside those keys as `routing.input` and
+The chosen MIDI port is stored beside those keys. Mix routing is stored
+as `routing.input` and
 `routing.playback`. Playback sends are saved because the card does not
 report them. After a mix fader or balance edit, the mixer writes the
 owned sends into `ui.toml`. On the next start, and again after reconnect,
@@ -53,7 +73,8 @@ The mixer computes one scale from the window size:
 `min(width / 1600, height / 1320)`. Scale 1 keeps the default layout.
 Pixel sizes are multiplied by that scale. Text follows the same scale
 through the window rem size. Rows still scroll horizontally if the scaled
-strips do not fit. The default window is 1600×1320 so the title, Submix,
+strips do not fit. The right-hand MIDI, Clock, and Hardware panel stays
+beside those rows. The default window is 1600×1320 so the title, Submix,
 and three strip rows, including Output, fit without vertical scroll.
 `ui-test` uses the same control scale against its 1480×760 design window.
 Window position and size persist in `ui.toml` as `window_x`, `window_y`,

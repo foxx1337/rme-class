@@ -51,6 +51,15 @@ pub struct MixerConfig {
     /// Playback sends are included because the card does not report them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub routing: Option<SavedRouting>,
+    /// Last chosen UCX II serial. Card index can change across replug.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub midi_serial: Option<String>,
+    /// Last chosen UCX II MIDI port name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub midi_name: Option<String>,
+    /// Last chosen ALSA `hw:` name. Used when the port has no serial.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub midi_hw_name: Option<String>,
 }
 
 /// One mix send stored in `ui.toml`.
@@ -127,8 +136,43 @@ impl Default for MixerConfig {
             window_width: None,
             window_height: None,
             routing: None,
+            midi_serial: None,
+            midi_name: None,
+            midi_hw_name: None,
         }
     }
+}
+
+impl MixerConfig {
+    /// True when `ui.toml` already names a MIDI port.
+    pub fn has_saved_midi(&self) -> bool {
+        nonempty(&self.midi_serial) || nonempty(&self.midi_name) || nonempty(&self.midi_hw_name)
+    }
+
+    /// Label for the saved port, preferring the ALSA name.
+    pub fn saved_midi_label(&self) -> Option<String> {
+        self.midi_name
+            .clone()
+            .filter(|name| !name.is_empty())
+            .or_else(|| self.midi_hw_name.clone().filter(|name| !name.is_empty()))
+            .or_else(|| {
+                self.midi_serial
+                    .as_ref()
+                    .filter(|serial| !serial.is_empty())
+                    .map(|serial| format!("Fireface UCX II ({serial})"))
+            })
+    }
+
+    /// Remember the port that opened, so the next launch reopens the same card.
+    pub fn remember_midi_port(&mut self, serial: Option<&str>, name: &str, hw_name: &str) {
+        self.midi_serial = serial.filter(|value| !value.is_empty()).map(str::to_string);
+        self.midi_name = (!name.is_empty()).then(|| name.to_string());
+        self.midi_hw_name = (!hw_name.is_empty()).then(|| hw_name.to_string());
+    }
+}
+
+fn nonempty(value: &Option<String>) -> bool {
+    value.as_ref().is_some_and(|text| !text.is_empty())
 }
 
 fn playback_fx_off() -> [f32; 20] {
@@ -330,6 +374,43 @@ mod tests {
         assert_eq!(playback[6][0].db, 0.0);
         assert_eq!(playback[7][1].db, -6.0);
         assert!(playback[0][0].db.is_infinite() && playback[0][0].db.is_sign_negative());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn midi_port_roundtrip() {
+        let dir =
+            std::env::temp_dir().join(format!("rme-mixer-config-midi-{}", std::process::id()));
+        let path = dir.join("ui.toml");
+        let mut config = MixerConfig::default();
+        config.remember_midi_port(
+            Some("24215988"),
+            "Fireface UCX II (24215988) Port",
+            "hw:3,0,1",
+        );
+        save_to(&path, &config).unwrap();
+        let loaded = load_from(&path).unwrap();
+        assert_eq!(loaded.midi_serial.as_deref(), Some("24215988"));
+        assert_eq!(
+            loaded.midi_name.as_deref(),
+            Some("Fireface UCX II (24215988) Port")
+        );
+        assert_eq!(loaded.midi_hw_name.as_deref(), Some("hw:3,0,1"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn missing_midi_keys_stay_unset() {
+        let dir = std::env::temp_dir().join(format!(
+            "rme-mixer-config-midi-missing-{}",
+            std::process::id()
+        ));
+        let path = dir.join("ui.toml");
+        save_to(&path, &MixerConfig::default()).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(!text.contains("midi_"));
+        let loaded = load_from(&path).unwrap();
+        assert!(!loaded.has_saved_midi());
         let _ = std::fs::remove_dir_all(dir);
     }
 }

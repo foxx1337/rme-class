@@ -6,8 +6,8 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use rme_ucxii::{
-    list_devices, open_with_options, ConnectionState, Event, MeterDemand, Session, SessionOptions,
-    UcxiiState,
+    list_devices, open_with_options, ConnectionState, DeviceId, Event, MeterDemand, Session,
+    SessionOptions, UcxiiState,
 };
 
 use crate::bind::{
@@ -19,6 +19,8 @@ use crate::config::MixerConfig;
 pub enum HostEvent {
     Status(String),
     Snapshot(Box<UcxiiState>),
+    Devices(Vec<DeviceId>),
+    Opened(DeviceId),
 }
 
 enum HostCmd {
@@ -61,6 +63,7 @@ impl SessionHost {
 
     pub fn set_config(&self, config: MixerConfig) {
         *self.saved_config.lock().unwrap() = config;
+        let _ = self.cmd.send(HostCmd::Wake);
     }
 
     pub fn send_writes(&self, writes: Vec<WriteOp>) {
@@ -109,14 +112,35 @@ fn run_host(
         autolevel_meters: false,
         durec_status: false,
     };
+    let mut last_devices: Vec<DeviceId> = Vec::new();
+    let mut last_list = std::time::Instant::now()
+        .checked_sub(Duration::from_secs(1))
+        .unwrap_or_else(std::time::Instant::now);
     let _ = event_tx.send(HostEvent::Status("Looking for Fireface UCX II…".into()));
     loop {
+        if last_list.elapsed() >= Duration::from_millis(500) {
+            last_devices = unique_devices(list_devices().unwrap_or_default());
+            last_list = std::time::Instant::now();
+            let _ = event_tx.send(HostEvent::Devices(last_devices.clone()));
+        }
+        let devices = last_devices.clone();
+
+        if let Some(live) = session.as_ref() {
+            let config = saved_config.lock().unwrap().clone();
+            if !session_matches_choice(live.device_id(), &config, &devices) {
+                if let Some(live) = session.take() {
+                    let _ = live.close();
+                }
+                subscription = None;
+            }
+        }
+
         if session.is_none() {
-            match connect(&demand) {
+            let config = saved_config.lock().unwrap().clone();
+            match connect(&demand, &config, &devices) {
                 Ok(opened) => {
-                    let name = opened.device_id().to_string();
+                    let id = opened.device_id().clone();
                     subscription = Some(opened.subscribe());
-                    let config = saved_config.lock().unwrap().clone();
                     if let Err(err) = apply_saved_playback(&opened, &config) {
                         let _ = event_tx.send(HostEvent::Status(format!(
                             "Saved playback write failed: {err}"
@@ -128,7 +152,8 @@ fn run_host(
                         )));
                     }
                     let snap = opened.snapshot();
-                    let _ = event_tx.send(HostEvent::Status(format!("Connected  {name}")));
+                    let _ = event_tx.send(HostEvent::Opened(id.clone()));
+                    let _ = event_tx.send(HostEvent::Status(format!("Connected  {id}")));
                     let _ = event_tx.send(HostEvent::Snapshot(Box::new(snap)));
                     session = Some(opened);
                 }
@@ -228,11 +253,12 @@ fn session_lost(snap: &UcxiiState) -> bool {
     !snap.connected || snap.connection != ConnectionState::Connected
 }
 
-fn connect(demand: &MeterDemand) -> Result<Session, String> {
-    let devices = list_devices().map_err(|err| format!("MIDI list failed: {err}"))?;
-    let Some(id) = devices.into_iter().next() else {
-        return Err("No Fireface UCX II MIDI port found".into());
-    };
+fn connect(
+    demand: &MeterDemand,
+    config: &MixerConfig,
+    devices: &[DeviceId],
+) -> Result<Session, String> {
+    let id = pick_device(devices, config)?;
     // Host owns reconnect: drop this session on loss and open a new one later.
     let mut opts = SessionOptions::default();
     opts.reconnect = false;
@@ -245,10 +271,92 @@ fn connect(demand: &MeterDemand) -> Result<Session, String> {
     }
 }
 
+/// Choose the MIDI port to open. A saved identity wins. With no saved port,
+/// the first discovered UCX II is used so a single-card setup still connects.
+pub fn pick_device(devices: &[DeviceId], config: &MixerConfig) -> Result<DeviceId, String> {
+    if config.has_saved_midi() {
+        if let Some(found) = devices.iter().find(|id| saved_port_matches(config, id)) {
+            return Ok(found.clone());
+        }
+        let label = config
+            .saved_midi_label()
+            .unwrap_or_else(|| "saved MIDI port".into());
+        return Err(format!("Saved MIDI port {label} is not present"));
+    }
+    devices
+        .first()
+        .cloned()
+        .ok_or_else(|| "No Fireface UCX II MIDI port found".into())
+}
+
+pub fn saved_port_matches(config: &MixerConfig, id: &DeviceId) -> bool {
+    if let Some(serial) = config.midi_serial.as_deref().filter(|s| !s.is_empty()) {
+        if id.serial.as_deref() == Some(serial) {
+            return true;
+        }
+        if id.serial.is_some() {
+            return false;
+        }
+    }
+    if let Some(hw) = config.midi_hw_name.as_deref().filter(|s| !s.is_empty()) {
+        if id.hw_name == hw {
+            return true;
+        }
+    }
+    config
+        .midi_name
+        .as_deref()
+        .filter(|s| !s.is_empty())
+        .is_some_and(|name| id.name == name)
+}
+
+fn session_matches_choice(id: &DeviceId, config: &MixerConfig, devices: &[DeviceId]) -> bool {
+    if !config.has_saved_midi() {
+        return true;
+    }
+    if saved_port_matches(config, id) {
+        return true;
+    }
+    // Keep the live session if the saved identity is only a stale hw name
+    // and discovery still lists this same card.
+    devices
+        .iter()
+        .any(|found| found.hw_name == id.hw_name && saved_port_matches(config, found))
+}
+
+pub fn unique_devices(devices: Vec<DeviceId>) -> Vec<DeviceId> {
+    let mut out = Vec::new();
+    for device in devices {
+        if !out
+            .iter()
+            .any(|seen: &DeviceId| seen.hw_name == device.hw_name)
+        {
+            out.push(device);
+        }
+    }
+    out
+}
+
+pub fn midi_port_label(id: &DeviceId) -> String {
+    format!("{}  {}", id.name, id.hw_name)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::session_lost;
-    use rme_ucxii::{ConnectionState, UcxiiState};
+    use super::{pick_device, saved_port_matches, session_lost, unique_devices};
+    use crate::config::MixerConfig;
+    use rme_ucxii::{ConnectionState, DeviceId, UcxiiState};
+
+    fn port(card: i32, serial: Option<&str>, hw_name: &str) -> DeviceId {
+        DeviceId {
+            name: format!("Fireface UCX II ({})", serial.unwrap_or("unknown")),
+            serial: serial.map(str::to_string),
+            card,
+            device: 0,
+            subdevice: 1,
+            hw_name: hw_name.into(),
+        }
+    }
 
     #[test]
     fn lost_session_is_dropped_for_a_fresh_open() {
@@ -263,5 +371,42 @@ mod tests {
 
         snap.connection = ConnectionState::Reconnecting;
         assert!(session_lost(&snap));
+    }
+
+    #[test]
+    fn unsaved_choice_opens_the_first_port() {
+        let devices = vec![
+            port(3, Some("24215988"), "hw:3,0,1"),
+            port(4, Some("111"), "hw:4,0,1"),
+        ];
+        let picked = pick_device(&devices, &MixerConfig::default()).unwrap();
+        assert_eq!(picked.hw_name, "hw:3,0,1");
+    }
+
+    #[test]
+    fn saved_serial_wins_after_card_index_change() {
+        let mut config = MixerConfig::default();
+        config.remember_midi_port(Some("24215988"), "Fireface UCX II (24215988)", "hw:3,0,1");
+        let moved = port(5, Some("24215988"), "hw:5,0,1");
+        assert!(saved_port_matches(&config, &moved));
+        let picked = pick_device(&[moved.clone()], &config).unwrap();
+        assert_eq!(picked, moved);
+    }
+
+    #[test]
+    fn missing_saved_port_does_not_open_another_card() {
+        let mut config = MixerConfig::default();
+        config.remember_midi_port(Some("24215988"), "Fireface UCX II (24215988)", "hw:3,0,1");
+        let other = port(4, Some("999"), "hw:4,0,1");
+        let err = pick_device(&[other], &config).unwrap_err();
+        assert!(err.contains("is not present"));
+        assert!(err.contains("Fireface UCX II (24215988)"));
+    }
+
+    #[test]
+    fn duplicate_capture_playback_lines_collapse() {
+        let a = port(3, Some("24215988"), "hw:3,0,1");
+        let unique = unique_devices(vec![a.clone(), a.clone()]);
+        assert_eq!(unique, vec![a]);
     }
 }

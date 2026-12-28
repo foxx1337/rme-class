@@ -4,8 +4,8 @@ use std::collections::HashMap;
 
 use crate::convert::{
     ctlroom_mainout_name, decode_ui_value, dsp_load, dsp_vers, durec_position, durec_space_gb,
-    enum_name, from_fixed, gain_db, meter_pair, sample_rate_from_index, scale_for, Value,
-    CLOCK_SOURCES,
+    enum_name, from_fixed, gain_db, meter_pair, sample_rate_from_index, scale_for, Value, CC_MIX,
+    CLOCK_SOURCES, LOCK_KEYS, OPTICAL_OUT, SPDIF_OUT, STANDALONE_ARC,
 };
 use crate::map::{
     ctl_to_reg, input_info, output_info, reg_to_ctl, Control, InputFlags, Mapped, OutputFlags,
@@ -333,6 +333,23 @@ pub struct Globals {
     pub clock_source: i16,
     pub clock_source_name: Option<&'static str>,
     pub sample_rate: u32,
+    pub clock_wck_out: bool,
+    pub clock_wck_single: bool,
+    pub clock_wck_term: bool,
+    pub optical_out: i16,
+    pub optical_out_name: Option<&'static str>,
+    pub spdif_out: i16,
+    pub spdif_out_name: Option<&'static str>,
+    /// Class-compliant mode. Read-only on the card.
+    pub cc_mode: bool,
+    pub cc_mix: i16,
+    pub cc_mix_name: Option<&'static str>,
+    pub standalone_midi: bool,
+    pub standalone_arc: i16,
+    pub standalone_arc_name: Option<&'static str>,
+    pub lock_keys: i16,
+    pub lock_keys_name: Option<&'static str>,
+    pub remap_keys: bool,
     pub control_room_main_out: i16,
     pub control_room_main_out_name: Option<&'static str>,
     pub control_room_dim: bool,
@@ -821,6 +838,11 @@ impl UcxiiState {
             }
         }
         let clock_source = self.ctl_i16(Control::ClockSource, Target::Global);
+        let optical_out = self.ctl_i16(Control::HardwareOpticalOut, Target::Global);
+        let spdif_out = self.ctl_i16(Control::HardwareSpdifOut, Target::Global);
+        let cc_mix = self.ctl_i16(Control::HardwareCcMix, Target::Global);
+        let standalone_arc = self.ctl_i16(Control::HardwareStandaloneArc, Target::Global);
+        let lock_keys = self.ctl_i16(Control::HardwareLockKeys, Target::Global);
         let main_out = self.ctl_i16(Control::CtlroomMainOut, Target::Global);
         self.globals = Globals {
             reverb: self.ctl_bool(Control::Reverb, Target::Global),
@@ -830,6 +852,22 @@ impl UcxiiState {
             clock_source,
             clock_source_name: enum_name(CLOCK_SOURCES, clock_source),
             sample_rate: self.sample_rate,
+            clock_wck_out: self.ctl_bool(Control::ClockWckOut, Target::Global),
+            clock_wck_single: self.ctl_bool(Control::ClockWckSingle, Target::Global),
+            clock_wck_term: self.ctl_bool(Control::ClockWckTerm, Target::Global),
+            optical_out,
+            optical_out_name: enum_name(OPTICAL_OUT, optical_out),
+            spdif_out,
+            spdif_out_name: enum_name(SPDIF_OUT, spdif_out),
+            cc_mode: self.ctl_bool(Control::HardwareCcMode, Target::Global),
+            cc_mix,
+            cc_mix_name: enum_name(CC_MIX, cc_mix),
+            standalone_midi: self.ctl_bool(Control::HardwareStandaloneMidi, Target::Global),
+            standalone_arc,
+            standalone_arc_name: enum_name(STANDALONE_ARC, standalone_arc),
+            lock_keys,
+            lock_keys_name: enum_name(LOCK_KEYS, lock_keys),
+            remap_keys: self.ctl_bool(Control::HardwareRemapKeys, Target::Global),
             control_room_main_out: main_out,
             control_room_main_out_name: ctlroom_mainout_name(main_out),
             control_room_dim: self.ctl_bool(Control::CtlroomDim, Target::Global),

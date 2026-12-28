@@ -242,6 +242,36 @@ fn stale_dynamics_read_does_not_clear_local_toggle() {
 }
 
 #[test]
+fn stale_clock_read_does_not_restore_previous_source() {
+    let fake = FakeHandle::new();
+    fake.set_echo_writes(false);
+    fake.set_register(ctl_to_reg(Control::ClockSource, Target::Global).unwrap(), 0);
+    let session = open_fake(fake.clone(), fast_opts()).expect("open fake");
+    let reg = ctl_to_reg(Control::ClockSource, Target::Global).unwrap();
+    session
+        .set(Control::ClockSource, Target::Global, Value::Enum(2))
+        .unwrap();
+    fake.inject_register(reg, 0);
+    std::thread::sleep(Duration::from_millis(40));
+    assert_eq!(
+        session.snapshot().globals.clock_source,
+        2,
+        "stale clock read must not restore the previous source"
+    );
+    fake.inject_register(reg, 2);
+    assert!(wait_until(
+        || session.snapshot().globals.clock_source == 2,
+        500
+    ));
+    fake.inject_register(reg, 4);
+    assert!(wait_until(
+        || session.snapshot().globals.clock_source == 4,
+        500
+    ));
+    session.close().unwrap();
+}
+
+#[test]
 fn playback_mute_clears_sends_and_unmute_restores_them() {
     let fake = FakeHandle::new();
     fake.set_echo_writes(false);

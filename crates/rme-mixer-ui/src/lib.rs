@@ -7,6 +7,7 @@ pub mod db;
 pub mod dynamics;
 pub mod eq;
 pub mod fader;
+pub mod globals;
 pub mod host;
 pub mod live;
 pub mod meter;
