@@ -20,7 +20,7 @@ use crate::bind::{
 use crate::config::{load as load_config, save as save_config, MixerConfig};
 use crate::globals::{GlobalsPanel, GlobalsPanelEvent};
 use crate::globals::{PANEL_WIDTH, SCROLLBAR_GUTTER};
-use crate::host::{saved_port_matches, HostEvent, SessionHost};
+use crate::host::{saved_port_matches, HostEvent, MeterPeaks, SessionHost};
 use crate::live::StripLive;
 use crate::scale::{
     fit_scale, scaled_px, strip_column_width, window_scale, BASE_REM_PX, MIXER_DESIGN_HEIGHT,
@@ -192,14 +192,18 @@ impl MixerApp {
     }
 
     fn drain_host(&mut self, cx: &mut Context<Self>) {
+        let mut needs_frame = false;
+        let mut meters = None;
         for event in self.host.poll() {
             match event {
                 HostEvent::Status(status) => {
                     self.status = status.into();
+                    needs_frame = true;
                 }
                 HostEvent::Devices(devices) => {
                     self.devices = devices;
                     self.pending_apply = true;
+                    needs_frame = true;
                 }
                 HostEvent::Opened(id) => {
                     self.opened = Some(id.clone());
@@ -210,6 +214,7 @@ impl MixerApp {
                         self.persist_dirty = true;
                     }
                     self.pending_apply = true;
+                    needs_frame = true;
                 }
                 HostEvent::Snapshot(snap) => {
                     if !self.any_fader_dragging(cx) {
@@ -217,10 +222,28 @@ impl MixerApp {
                     }
                     self.snapshot = Some(*snap);
                     self.pending_apply = true;
+                    meters = None;
+                    needs_frame = true;
+                }
+                HostEvent::Meters(peaks) => {
+                    meters = Some(peaks);
                 }
             }
         }
-        self.settle_window_bounds();
+        if let Some(peaks) = meters {
+            if self.pending_apply {
+                self.store_meter_peaks(&peaks);
+            } else if self.apply_meter_peaks(&peaks, cx) {
+                needs_frame = true;
+            }
+        }
+        if self.settle_window_bounds() {
+            needs_frame = true;
+        }
+        if self.holds_expired() {
+            self.pending_apply = true;
+            needs_frame = true;
+        }
         if !self.any_fader_dragging(cx) {
             if let Some(snap) = self.snapshot.clone() {
                 self.remember_routing(&snap);
@@ -229,7 +252,65 @@ impl MixerApp {
         if self.persist_dirty && !self.any_fader_dragging(cx) {
             self.flush_config();
         }
-        cx.notify();
+        if needs_frame || self.pending_apply {
+            cx.notify();
+        }
+    }
+
+    fn store_meter_peaks(&mut self, peaks: &MeterPeaks) {
+        let Some(snap) = self.snapshot.as_mut() else {
+            return;
+        };
+        for (meter, peak) in snap.input_meters.iter_mut().zip(peaks.input) {
+            meter.peak_db = peak;
+        }
+        for (meter, peak) in snap.playback_meters.iter_mut().zip(peaks.playback) {
+            meter.peak_db = peak;
+        }
+        for (meter, peak) in snap.output_meters.iter_mut().zip(peaks.output) {
+            meter.peak_db = peak;
+        }
+    }
+
+    fn apply_meter_peaks(&mut self, peaks: &MeterPeaks, cx: &mut Context<Self>) -> bool {
+        self.store_meter_peaks(peaks);
+        let mut changed = false;
+        for row in &mut self.strips {
+            let left = row.pair * 2;
+            let right = left + 1;
+            let (peak_l, peak_r) = match row.row {
+                RowKind::Input => (peaks.input[left], peaks.input[right]),
+                RowKind::Playback => (peaks.playback[left], peaks.playback[right]),
+                RowKind::Output => (peaks.output[left], peaks.output[right]),
+            };
+            if row.last.peak_l == peak_l && row.last.peak_r == peak_r {
+                continue;
+            }
+            row.strip.update(cx, |strip, cx| {
+                strip.set_peaks(peak_l, peak_r, cx);
+            });
+            row.last.peak_l = peak_l;
+            row.last.peak_r = peak_r;
+            changed = true;
+        }
+        changed
+    }
+
+    fn holds_expired(&self) -> bool {
+        let expired = |at: Instant| at.elapsed() >= HOLD_LOCAL_EDIT;
+        self.strips
+            .iter()
+            .any(|row| row.held.as_ref().is_some_and(|(_, at)| expired(*at)))
+            || self.clock_held.as_ref().is_some_and(|(_, at)| expired(*at))
+            || self.fx_held.as_ref().is_some_and(|(_, at)| expired(*at))
+            || self
+                .control_room_held
+                .as_ref()
+                .is_some_and(|(_, at)| expired(*at))
+            || self
+                .room_eq_held
+                .as_ref()
+                .is_some_and(|(_, at)| expired(*at))
     }
 
     fn apply_snapshot(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -623,15 +704,15 @@ impl MixerApp {
         self.window_bounds_changed_at = Some(Instant::now());
     }
 
-    fn settle_window_bounds(&mut self) {
+    fn settle_window_bounds(&mut self) -> bool {
         let Some(changed_at) = self.window_bounds_changed_at else {
-            return;
+            return false;
         };
         if changed_at.elapsed() < Duration::from_millis(250) {
-            return;
+            return false;
         }
         let Some((x, y, width, height)) = self.pending_window_bounds else {
-            return;
+            return false;
         };
         self.window_bounds_changed_at = None;
         self.pending_window_bounds = None;
@@ -640,13 +721,14 @@ impl MixerApp {
             && self.config.window_width == Some(width)
             && self.config.window_height == Some(height)
         {
-            return;
+            return false;
         }
         self.config.window_x = Some(x);
         self.config.window_y = Some(y);
         self.config.window_width = Some(width);
         self.config.window_height = Some(height);
         self.persist_dirty = true;
+        true
     }
 
     fn row_strips(&self, row: RowKind) -> impl Iterator<Item = Entity<ChannelStrip>> + '_ {

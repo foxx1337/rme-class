@@ -236,6 +236,7 @@ pub struct ChannelStrip {
     left: StripChrome,
     right: StripChrome,
     applying: bool,
+    applying_scale: bool,
     ui_scale: f32,
     _subscriptions: Vec<Subscription>,
 }
@@ -273,28 +274,40 @@ impl ChannelStrip {
         let left = StripChrome::new(&format!("{id}-left"), category, pair.clone(), window, cx);
         let right = StripChrome::new(&format!("{id}-right"), category, pair.clone(), window, cx);
         let mut subscriptions = vec![
-            cx.observe(&pair, |_, _, cx| cx.notify()),
+            cx.observe(&pair, |this, _, cx| {
+                if !this.applying_scale {
+                    cx.notify();
+                }
+            }),
             cx.subscribe(&pair, |this, _, _: &VolumePairEvent, cx| {
                 this.emit_edited(cx);
             }),
         ];
         for chrome in [&stereo_chrome, &left, &right] {
             subscriptions.push(cx.observe(&chrome.settings, |this, _, cx| {
-                this.emit_edited(cx);
+                if !this.applying_scale {
+                    this.emit_edited(cx);
+                }
             }));
             if let Some(eq) = &chrome.eq {
                 subscriptions.push(cx.observe(eq, |this, _, cx| {
-                    this.emit_edited(cx);
+                    if !this.applying_scale {
+                        this.emit_edited(cx);
+                    }
                 }));
             }
             if let Some(dynamics) = &chrome.dynamics {
                 subscriptions.push(cx.observe(dynamics, |this, _, cx| {
-                    this.emit_edited(cx);
+                    if !this.applying_scale {
+                        this.emit_edited(cx);
+                    }
                 }));
             }
             if let Some(pan) = &chrome.pan {
                 subscriptions.push(cx.observe(pan, |this, _, cx| {
-                    this.emit_edited(cx);
+                    if !this.applying_scale {
+                        this.emit_edited(cx);
+                    }
                 }));
             }
         }
@@ -308,6 +321,7 @@ impl ChannelStrip {
             left,
             right,
             applying: false,
+            applying_scale: false,
             ui_scale: 1.0,
             _subscriptions: subscriptions,
         }
@@ -329,7 +343,13 @@ impl ChannelStrip {
     }
 
     pub fn set_ui_scale(&mut self, scale: f32, cx: &mut Context<Self>) {
+        if (self.ui_scale - scale).abs() <= f32::EPSILON {
+            return;
+        }
         self.ui_scale = scale;
+        // Child notifies are observed after this update. Keep the flag until
+        // those observers run so a scale pass is not treated as an edit.
+        self.applying_scale = true;
         self.pair
             .update(cx, |pair, cx| pair.set_ui_scale(scale, cx));
         for chrome in [&self.stereo, &self.left, &self.right] {
@@ -347,6 +367,12 @@ impl ChannelStrip {
             }
         }
         cx.notify();
+        let entity = cx.entity().downgrade();
+        cx.defer(move |cx| {
+            let _ = entity.update(cx, |this, _| {
+                this.applying_scale = false;
+            });
+        });
     }
 
     pub fn set_names(

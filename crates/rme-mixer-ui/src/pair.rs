@@ -192,12 +192,18 @@ impl VolumePair {
     }
 
     pub fn set_peaks(&mut self, left_db: f32, right_db: f32, cx: &mut Context<Self>) {
+        if self.peak_l == left_db && self.peak_r == right_db {
+            return;
+        }
         self.peak_l = left_db;
         self.peak_r = right_db;
         cx.notify();
     }
 
     pub fn set_ui_scale(&mut self, scale: f32, cx: &mut Context<Self>) {
+        if (self.ui_scale - scale).abs() <= f32::EPSILON {
+            return;
+        }
         self.ui_scale = scale;
         self.linked
             .update(cx, |fader, cx| fader.set_ui_scale(scale, cx));

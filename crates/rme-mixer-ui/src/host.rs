@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use rme_ucxii::{
     list_devices, open_with_options, ConnectionState, DeviceId, Event, MeterDemand, Session,
-    SessionOptions, UcxiiState,
+    SessionOptions, UcxiiState, INPUTS, OUTPUTS,
 };
 
 use crate::bind::{
@@ -15,10 +15,29 @@ use crate::bind::{
 };
 use crate::config::MixerConfig;
 
+/// Channel peak meters for the Input, Playback, and Output rows.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MeterPeaks {
+    pub input: [f32; INPUTS],
+    pub playback: [f32; OUTPUTS],
+    pub output: [f32; OUTPUTS],
+}
+
+impl MeterPeaks {
+    pub fn from_snapshot(snap: &UcxiiState) -> Self {
+        Self {
+            input: snap.input_meters.map(|meter| meter.peak_db),
+            playback: snap.playback_meters.map(|meter| meter.peak_db),
+            output: snap.output_meters.map(|meter| meter.peak_db),
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub enum HostEvent {
     Status(String),
     Snapshot(Box<UcxiiState>),
+    Meters(MeterPeaks),
     Devices(Vec<DeviceId>),
     Opened(DeviceId),
 }
@@ -202,6 +221,7 @@ fn run_host(
 
         if let (Some(live), Some(rx)) = (&session, &subscription) {
             let mut dirty = false;
+            let mut meters_dirty = false;
             while let Ok(event) = rx.try_recv() {
                 match event {
                     Event::Connection(ConnectionState::Connected) => {
@@ -219,28 +239,42 @@ fn run_host(
                             "Disconnected. Retrying the same UCX II…".into(),
                         ));
                     }
-                    Event::Meters
-                    | Event::Refreshed
-                    | Event::Register { .. }
-                    | Event::Mix { .. } => {
+                    Event::Meters => {
+                        meters_dirty = true;
+                    }
+                    Event::Refreshed | Event::Register { .. } | Event::Mix { .. } => {
                         dirty = true;
                     }
                     Event::StaleWrite { .. } | Event::Durec => {}
                 }
             }
-            let snap = live.snapshot();
-            if session_lost(&snap) {
-                // Drop the old model. The next loop opens a new session the
-                // same way process start does, including refresh and routing.
-                session = None;
-                subscription = None;
-                let _ = event_tx.send(HostEvent::Status(
-                    "Disconnected. Waiting for Fireface UCX II…".into(),
-                ));
-                continue;
-            }
-            if dirty || snap.meter_demand.channel_meters {
-                let _ = event_tx.send(HostEvent::Snapshot(Box::new(snap)));
+            if dirty || meters_dirty {
+                let snap = live.snapshot();
+                if session_lost(&snap) {
+                    // Drop the old model. The next loop opens a new session the
+                    // same way process start does, including refresh and routing.
+                    session = None;
+                    subscription = None;
+                    let _ = event_tx.send(HostEvent::Status(
+                        "Disconnected. Waiting for Fireface UCX II…".into(),
+                    ));
+                    continue;
+                }
+                if dirty {
+                    let _ = event_tx.send(HostEvent::Snapshot(Box::new(snap)));
+                } else {
+                    let _ = event_tx.send(HostEvent::Meters(MeterPeaks::from_snapshot(&snap)));
+                }
+            } else {
+                let snap = live.snapshot();
+                if session_lost(&snap) {
+                    session = None;
+                    subscription = None;
+                    let _ = event_tx.send(HostEvent::Status(
+                        "Disconnected. Waiting for Fireface UCX II…".into(),
+                    ));
+                    continue;
+                }
             }
         }
     }
@@ -343,7 +377,7 @@ pub fn midi_port_label(id: &DeviceId) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{pick_device, saved_port_matches, session_lost, unique_devices};
+    use super::{pick_device, saved_port_matches, session_lost, unique_devices, MeterPeaks};
     use crate::config::MixerConfig;
     use rme_ucxii::{ConnectionState, DeviceId, UcxiiState};
 
@@ -356,6 +390,18 @@ mod tests {
             subdevice: 1,
             hw_name: hw_name.into(),
         }
+    }
+
+    #[test]
+    fn meter_peaks_copy_channel_peaks_only() {
+        let mut snap = UcxiiState::new();
+        snap.input_meters[2].peak_db = -12.0;
+        snap.playback_meters[0].peak_db = -6.0;
+        snap.output_meters[6].peak_db = -3.0;
+        let peaks = MeterPeaks::from_snapshot(&snap);
+        assert_eq!(peaks.input[2], -12.0);
+        assert_eq!(peaks.playback[0], -6.0);
+        assert_eq!(peaks.output[6], -3.0);
     }
 
     #[test]

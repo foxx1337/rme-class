@@ -226,6 +226,9 @@ impl DynamicsPanel {
     }
 
     pub fn set_ui_scale(&mut self, scale: f32, cx: &mut Context<Self>) {
+        if (self.ui_scale - scale).abs() <= f32::EPSILON {
+            return;
+        }
         self.ui_scale = scale;
         cx.notify();
     }
