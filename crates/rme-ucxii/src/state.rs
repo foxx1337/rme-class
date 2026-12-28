@@ -328,8 +328,25 @@ impl Default for PlaybackStrip {
 pub struct Globals {
     pub reverb: bool,
     pub reverb_type: i16,
+    pub reverb_predelay: i16,
+    pub reverb_lowcut: i16,
+    pub reverb_roomscale: f32,
+    pub reverb_attack: i16,
+    pub reverb_hold: i16,
+    pub reverb_release: i16,
+    pub reverb_highcut: i16,
+    pub reverb_time: f32,
+    pub reverb_highdamp: i16,
+    pub reverb_smooth: i16,
+    pub reverb_volume_db: f32,
+    pub reverb_width: f32,
     pub echo: bool,
     pub echo_type: i16,
+    pub echo_delay: f32,
+    pub echo_feedback: i16,
+    pub echo_highcut: i16,
+    pub echo_volume_db: f32,
+    pub echo_width: f32,
     pub clock_source: i16,
     pub clock_source_name: Option<&'static str>,
     pub sample_rate: u32,
@@ -847,8 +864,25 @@ impl UcxiiState {
         self.globals = Globals {
             reverb: self.ctl_bool(Control::Reverb, Target::Global),
             reverb_type: self.ctl_i16(Control::ReverbType, Target::Global),
+            reverb_predelay: self.ctl_i16(Control::ReverbPredelay, Target::Global),
+            reverb_lowcut: self.ctl_i16(Control::ReverbLowcut, Target::Global),
+            reverb_roomscale: self.ctl_scaled(Control::ReverbRoomscale, Target::Global),
+            reverb_attack: self.ctl_i16(Control::ReverbAttack, Target::Global),
+            reverb_hold: self.ctl_i16(Control::ReverbHold, Target::Global),
+            reverb_release: self.ctl_i16(Control::ReverbRelease, Target::Global),
+            reverb_highcut: self.ctl_i16(Control::ReverbHighcut, Target::Global),
+            reverb_time: self.ctl_scaled(Control::ReverbTime, Target::Global),
+            reverb_highdamp: self.ctl_i16(Control::ReverbHighdamp, Target::Global),
+            reverb_smooth: self.ctl_i16(Control::ReverbSmooth, Target::Global),
+            reverb_volume_db: self.ctl_scaled(Control::ReverbVolume, Target::Global),
+            reverb_width: self.ctl_scaled(Control::ReverbWidth, Target::Global),
             echo: self.ctl_bool(Control::Echo, Target::Global),
             echo_type: self.ctl_i16(Control::EchoType, Target::Global),
+            echo_delay: self.ctl_scaled(Control::EchoDelay, Target::Global),
+            echo_feedback: self.ctl_i16(Control::EchoFeedback, Target::Global),
+            echo_highcut: self.ctl_i16(Control::EchoHighcut, Target::Global),
+            echo_volume_db: self.ctl_scaled(Control::EchoVolume, Target::Global),
+            echo_width: self.ctl_scaled(Control::EchoWidth, Target::Global),
             clock_source,
             clock_source_name: enum_name(CLOCK_SOURCES, clock_source),
             sample_rate: self.sample_rate,
@@ -1027,5 +1061,46 @@ mod tests {
         let s = UcxiiState::new();
         assert!(s.sources.stereo[INPUTS]);
         assert!(!s.sources.stereo[0]);
+    }
+
+    #[test]
+    fn rebuild_ui_converts_reverb_and_echo() {
+        let mut s = UcxiiState::new();
+        s.apply_register(ctl_to_reg(Control::Reverb, Target::Global).unwrap(), 1);
+        s.apply_register(ctl_to_reg(Control::ReverbType, Target::Global).unwrap(), 14);
+        s.apply_register(
+            ctl_to_reg(Control::ReverbRoomscale, Target::Global).unwrap(),
+            150,
+        );
+        s.apply_register(ctl_to_reg(Control::ReverbTime, Target::Global).unwrap(), 25);
+        s.apply_register(
+            ctl_to_reg(Control::ReverbVolume, Target::Global).unwrap(),
+            (-120i16) as u16 as i16,
+        );
+        s.apply_register(
+            ctl_to_reg(Control::ReverbWidth, Target::Global).unwrap(),
+            80,
+        );
+        s.apply_register(ctl_to_reg(Control::Echo, Target::Global).unwrap(), 1);
+        s.apply_register(ctl_to_reg(Control::EchoType, Target::Global).unwrap(), 2);
+        s.apply_register(ctl_to_reg(Control::EchoDelay, Target::Global).unwrap(), 250);
+        s.apply_register(ctl_to_reg(Control::EchoHighcut, Target::Global).unwrap(), 3);
+        s.apply_register(
+            ctl_to_reg(Control::EchoVolume, Target::Global).unwrap(),
+            (-65i16) as u16 as i16,
+        );
+        s.apply_register(ctl_to_reg(Control::EchoWidth, Target::Global).unwrap(), 100);
+        assert!(s.globals.reverb);
+        assert_eq!(s.globals.reverb_type, 14);
+        assert!((s.globals.reverb_roomscale - 1.50).abs() < 1e-5);
+        assert!((s.globals.reverb_time - 2.5).abs() < 1e-5);
+        assert!((s.globals.reverb_volume_db + 12.0).abs() < 1e-5);
+        assert!((s.globals.reverb_width - 0.80).abs() < 1e-5);
+        assert!(s.globals.echo);
+        assert_eq!(s.globals.echo_type, 2);
+        assert!((s.globals.echo_delay - 0.250).abs() < 1e-5);
+        assert_eq!(s.globals.echo_highcut, 3);
+        assert!((s.globals.echo_volume_db + 6.5).abs() < 1e-5);
+        assert!((s.globals.echo_width - 1.00).abs() < 1e-5);
     }
 }

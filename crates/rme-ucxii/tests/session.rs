@@ -272,6 +272,38 @@ fn stale_clock_read_does_not_restore_previous_source() {
 }
 
 #[test]
+fn stale_reverb_read_does_not_restore_previous_volume() {
+    let fake = FakeHandle::new();
+    fake.set_echo_writes(false);
+    fake.set_register(
+        ctl_to_reg(Control::ReverbVolume, Target::Global).unwrap(),
+        0,
+    );
+    let session = open_fake(fake.clone(), fast_opts()).expect("open fake");
+    let reg = ctl_to_reg(Control::ReverbVolume, Target::Global).unwrap();
+    session
+        .set(Control::ReverbVolume, Target::Global, Value::Float(-12.0))
+        .unwrap();
+    fake.inject_register(reg, 0);
+    std::thread::sleep(Duration::from_millis(40));
+    assert!(
+        (session.snapshot().globals.reverb_volume_db + 12.0).abs() < 0.05,
+        "stale reverb read must not restore the previous volume"
+    );
+    fake.inject_register(reg, (-120i16) as u16);
+    assert!(wait_until(
+        || (session.snapshot().globals.reverb_volume_db + 12.0).abs() < 0.05,
+        500
+    ));
+    fake.inject_register(reg, (-60i16) as u16);
+    assert!(wait_until(
+        || (session.snapshot().globals.reverb_volume_db + 6.0).abs() < 0.05,
+        500
+    ));
+    session.close().unwrap();
+}
+
+#[test]
 fn playback_mute_clears_sends_and_unmute_restores_them() {
     let fake = FakeHandle::new();
     fake.set_echo_writes(false);

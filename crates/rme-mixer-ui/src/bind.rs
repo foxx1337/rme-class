@@ -1803,6 +1803,261 @@ pub fn writes_for_clock_hardware(
     writes
 }
 
+/// Reverb and echo values shown in the right-hand panel.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ReverbEchoLive {
+    pub reverb: bool,
+    pub reverb_type: i16,
+    pub predelay: i16,
+    pub lowcut: i16,
+    pub roomscale: f32,
+    pub attack: i16,
+    pub hold: i16,
+    pub release: i16,
+    pub highcut: i16,
+    pub time: f32,
+    pub highdamp: i16,
+    pub smooth: i16,
+    pub volume_db: f32,
+    pub width: f32,
+    pub echo: bool,
+    pub echo_type: i16,
+    pub delay: f32,
+    pub feedback: i16,
+    pub echo_highcut: i16,
+    pub echo_volume_db: f32,
+    pub echo_width: f32,
+}
+
+impl Default for ReverbEchoLive {
+    fn default() -> Self {
+        Self {
+            reverb: false,
+            reverb_type: 0,
+            predelay: 0,
+            lowcut: 20,
+            roomscale: 0.50,
+            attack: 5,
+            hold: 5,
+            release: 5,
+            highcut: 20000,
+            time: 0.1,
+            highdamp: 20000,
+            smooth: 0,
+            volume_db: 0.0,
+            width: 1.0,
+            echo: false,
+            echo_type: 0,
+            delay: 0.0,
+            feedback: 0,
+            echo_highcut: 0,
+            echo_volume_db: 0.0,
+            echo_width: 1.0,
+        }
+    }
+}
+
+impl ReverbEchoLive {
+    pub fn same_controls(&self, other: &Self) -> bool {
+        self == other
+    }
+
+    /// GTK type-dependent sensitivity from `on_reverb_type_changed`.
+    pub fn roomscale_enabled(&self) -> bool {
+        self.reverb_type < 12
+    }
+
+    pub fn attack_enabled(&self) -> bool {
+        self.reverb_type == 12
+    }
+
+    pub fn hold_enabled(&self) -> bool {
+        self.reverb_type == 12 || self.reverb_type == 13
+    }
+
+    pub fn release_enabled(&self) -> bool {
+        self.reverb_type == 12 || self.reverb_type == 13
+    }
+
+    pub fn time_enabled(&self) -> bool {
+        self.reverb_type == 14
+    }
+
+    pub fn highdamp_enabled(&self) -> bool {
+        self.reverb_type == 14
+    }
+}
+
+pub fn reverb_echo_from_snapshot(snap: &UcxiiState) -> ReverbEchoLive {
+    clamp_reverb_echo(ReverbEchoLive {
+        reverb: snap.globals.reverb,
+        reverb_type: snap.globals.reverb_type,
+        predelay: snap.globals.reverb_predelay,
+        lowcut: snap.globals.reverb_lowcut,
+        roomscale: snap.globals.reverb_roomscale,
+        attack: snap.globals.reverb_attack,
+        hold: snap.globals.reverb_hold,
+        release: snap.globals.reverb_release,
+        highcut: snap.globals.reverb_highcut,
+        time: snap.globals.reverb_time,
+        highdamp: snap.globals.reverb_highdamp,
+        smooth: snap.globals.reverb_smooth,
+        volume_db: snap.globals.reverb_volume_db,
+        width: snap.globals.reverb_width,
+        echo: snap.globals.echo,
+        echo_type: snap.globals.echo_type,
+        delay: snap.globals.echo_delay,
+        feedback: snap.globals.echo_feedback,
+        echo_highcut: snap.globals.echo_highcut,
+        echo_volume_db: snap.globals.echo_volume_db,
+        echo_width: snap.globals.echo_width,
+    })
+}
+
+/// Keep panel values inside the GTK / oscmix ranges.
+pub fn clamp_reverb_echo(mut live: ReverbEchoLive) -> ReverbEchoLive {
+    live.reverb_type = live.reverb_type.clamp(0, 14);
+    live.predelay = live.predelay.clamp(0, 999);
+    live.lowcut = live.lowcut.clamp(20, 500);
+    live.roomscale = snap_f32(live.roomscale, 0.50, 3.00, 0.01);
+    live.attack = live.attack.clamp(5, 400);
+    live.hold = live.hold.clamp(5, 400);
+    live.release = live.release.clamp(5, 400);
+    live.highcut = snap_i16(live.highcut, 2000, 20000, 100);
+    live.time = snap_f32(live.time, 0.1, 4.9, 0.1);
+    live.highdamp = snap_i16(live.highdamp, 2000, 20000, 100);
+    live.smooth = live.smooth.clamp(0, 100);
+    live.volume_db = snap_f32(live.volume_db, -65.0, 6.0, 0.1);
+    live.width = snap_f32(live.width, 0.0, 1.0, 0.01);
+    live.echo_type = live.echo_type.clamp(0, 2);
+    live.delay = snap_f32(live.delay, 0.0, 2.0, 0.001);
+    live.feedback = live.feedback.clamp(0, 100);
+    live.echo_highcut = live.echo_highcut.clamp(0, 5);
+    live.echo_volume_db = snap_f32(live.echo_volume_db, -65.0, 6.0, 0.1);
+    live.echo_width = snap_f32(live.echo_width, 0.0, 1.0, 0.01);
+    live
+}
+
+fn snap_f32(value: f32, min: f32, max: f32, step: f32) -> f32 {
+    let stepped = if step > 0.0 {
+        (value / step).round() * step
+    } else {
+        value
+    };
+    stepped.clamp(min, max)
+}
+
+fn snap_i16(value: i16, min: i16, max: i16, step: i16) -> i16 {
+    let clamped = value.clamp(min, max);
+    if step <= 1 {
+        clamped
+    } else {
+        let offset = clamped - min;
+        min + ((offset + step / 2) / step) * step
+    }
+}
+
+pub fn writes_for_reverb_echo(before: &ReverbEchoLive, after: &ReverbEchoLive) -> Vec<WriteOp> {
+    let mut writes = Vec::new();
+    push_global_bool(&mut writes, Control::Reverb, before.reverb, after.reverb);
+    push_global_enum(
+        &mut writes,
+        Control::ReverbType,
+        before.reverb_type,
+        after.reverb_type,
+    );
+    push_global_int(
+        &mut writes,
+        Control::ReverbPredelay,
+        before.predelay,
+        after.predelay,
+    );
+    push_global_int(
+        &mut writes,
+        Control::ReverbLowcut,
+        before.lowcut,
+        after.lowcut,
+    );
+    push_global_f32(
+        &mut writes,
+        Control::ReverbRoomscale,
+        before.roomscale,
+        after.roomscale,
+    );
+    push_global_int(
+        &mut writes,
+        Control::ReverbAttack,
+        before.attack,
+        after.attack,
+    );
+    push_global_int(&mut writes, Control::ReverbHold, before.hold, after.hold);
+    push_global_int(
+        &mut writes,
+        Control::ReverbRelease,
+        before.release,
+        after.release,
+    );
+    push_global_int(
+        &mut writes,
+        Control::ReverbHighcut,
+        before.highcut,
+        after.highcut,
+    );
+    push_global_f32(&mut writes, Control::ReverbTime, before.time, after.time);
+    push_global_int(
+        &mut writes,
+        Control::ReverbHighdamp,
+        before.highdamp,
+        after.highdamp,
+    );
+    push_global_int(
+        &mut writes,
+        Control::ReverbSmooth,
+        before.smooth,
+        after.smooth,
+    );
+    push_global_f32(
+        &mut writes,
+        Control::ReverbVolume,
+        before.volume_db,
+        after.volume_db,
+    );
+    push_global_f32(&mut writes, Control::ReverbWidth, before.width, after.width);
+    push_global_bool(&mut writes, Control::Echo, before.echo, after.echo);
+    push_global_enum(
+        &mut writes,
+        Control::EchoType,
+        before.echo_type,
+        after.echo_type,
+    );
+    push_global_f32(&mut writes, Control::EchoDelay, before.delay, after.delay);
+    push_global_int(
+        &mut writes,
+        Control::EchoFeedback,
+        before.feedback,
+        after.feedback,
+    );
+    push_global_enum(
+        &mut writes,
+        Control::EchoHighcut,
+        before.echo_highcut,
+        after.echo_highcut,
+    );
+    push_global_f32(
+        &mut writes,
+        Control::EchoVolume,
+        before.echo_volume_db,
+        after.echo_volume_db,
+    );
+    push_global_f32(
+        &mut writes,
+        Control::EchoWidth,
+        before.echo_width,
+        after.echo_width,
+    );
+    writes
+}
+
 fn push_global_bool(writes: &mut Vec<WriteOp>, ctl: Control, before: bool, after: bool) {
     if before != after {
         writes.push(WriteOp::Set {
@@ -1819,6 +2074,26 @@ fn push_global_enum(writes: &mut Vec<WriteOp>, ctl: Control, before: i16, after:
             ctl,
             target: Target::Global,
             value: Value::Enum(after as i32),
+        });
+    }
+}
+
+fn push_global_int(writes: &mut Vec<WriteOp>, ctl: Control, before: i16, after: i16) {
+    if before != after {
+        writes.push(WriteOp::Set {
+            ctl,
+            target: Target::Global,
+            value: Value::Int(after as i32),
+        });
+    }
+}
+
+fn push_global_f32(writes: &mut Vec<WriteOp>, ctl: Control, before: f32, after: f32) {
+    if (before - after).abs() > 1e-4 {
+        writes.push(WriteOp::Set {
+            ctl,
+            target: Target::Global,
+            value: Value::Float(after),
         });
     }
 }
@@ -1853,8 +2128,9 @@ mod tests {
     use super::{
         apply_mix_writes_locally, apply_saved_routing, apply_write, apply_writes_locally,
         capture_routing, clock_hardware_from_snapshot, coalesce_writes, live_from_snapshot,
-        record_mix_writes, submix_labels, submix_output_index, submix_slot_for_output,
-        writes_for_clock_hardware, writes_for_edit, ClockHardwareLive, RowKind, WriteOp,
+        record_mix_writes, reverb_echo_from_snapshot, submix_labels, submix_output_index,
+        submix_slot_for_output, writes_for_clock_hardware, writes_for_edit, writes_for_reverb_echo,
+        ClockHardwareLive, ReverbEchoLive, RowKind, WriteOp,
     };
     use crate::config::{MixerConfig, SavedRouting, SavedSend};
     use rme_ucxii::map::mix_level_reg;
@@ -2854,5 +3130,115 @@ mod tests {
         assert!(painted.cc_mode);
         assert_eq!(painted.sample_rate, 48000);
         let _ = ClockHardwareLive::default();
+    }
+
+    #[test]
+    fn reverb_echo_snapshot_and_local_write() {
+        let mut snap = UcxiiState::new();
+        snap.registers.insert(
+            rme_ucxii::ctl_to_reg(Control::Reverb, Target::Global).unwrap(),
+            1,
+        );
+        snap.registers.insert(
+            rme_ucxii::ctl_to_reg(Control::ReverbType, Target::Global).unwrap(),
+            12,
+        );
+        snap.registers.insert(
+            rme_ucxii::ctl_to_reg(Control::ReverbRoomscale, Target::Global).unwrap(),
+            150,
+        );
+        snap.registers.insert(
+            rme_ucxii::ctl_to_reg(Control::ReverbVolume, Target::Global).unwrap(),
+            (-120i16) as u16 as i16,
+        );
+        snap.registers.insert(
+            rme_ucxii::ctl_to_reg(Control::Echo, Target::Global).unwrap(),
+            1,
+        );
+        snap.registers.insert(
+            rme_ucxii::ctl_to_reg(Control::EchoDelay, Target::Global).unwrap(),
+            250,
+        );
+        snap.registers.insert(
+            rme_ucxii::ctl_to_reg(Control::EchoHighcut, Target::Global).unwrap(),
+            3,
+        );
+        snap.rebuild_ui();
+        let live = reverb_echo_from_snapshot(&snap);
+        assert!(live.reverb);
+        assert_eq!(live.reverb_type, 12);
+        assert!(live.attack_enabled());
+        assert!(live.hold_enabled());
+        assert!(!live.roomscale_enabled());
+        assert!(!live.time_enabled());
+        assert!((live.roomscale - 1.50).abs() < 1e-5);
+        assert!((live.volume_db + 12.0).abs() < 1e-5);
+        assert!(live.echo);
+        assert!((live.delay - 0.250).abs() < 1e-5);
+        assert_eq!(live.echo_highcut, 3);
+
+        let mut after = live.clone();
+        after.reverb = false;
+        after.volume_db = -6.0;
+        after.echo_highcut = 1;
+        after.delay = 0.500;
+        let writes = writes_for_reverb_echo(&live, &after);
+        assert_eq!(
+            writes,
+            vec![
+                WriteOp::Set {
+                    ctl: Control::Reverb,
+                    target: Target::Global,
+                    value: Value::Bool(false),
+                },
+                WriteOp::Set {
+                    ctl: Control::ReverbVolume,
+                    target: Target::Global,
+                    value: Value::Float(-6.0),
+                },
+                WriteOp::Set {
+                    ctl: Control::EchoDelay,
+                    target: Target::Global,
+                    value: Value::Float(0.500),
+                },
+                WriteOp::Set {
+                    ctl: Control::EchoHighcut,
+                    target: Target::Global,
+                    value: Value::Enum(1),
+                },
+            ]
+        );
+        apply_writes_locally(&mut snap, &writes);
+        let painted = reverb_echo_from_snapshot(&snap);
+        assert!(!painted.reverb);
+        assert!((painted.volume_db + 6.0).abs() < 1e-5);
+        assert!((painted.delay - 0.500).abs() < 1e-5);
+        assert_eq!(painted.echo_highcut, 1);
+        let _ = ReverbEchoLive::default();
+    }
+
+    #[test]
+    fn reverb_type_sensitivity_matches_gtk() {
+        let mut live = ReverbEchoLive::default();
+        live.reverb_type = 0;
+        assert!(live.roomscale_enabled());
+        assert!(!live.attack_enabled());
+        assert!(!live.hold_enabled());
+        assert!(!live.time_enabled());
+        live.reverb_type = 12;
+        assert!(!live.roomscale_enabled());
+        assert!(live.attack_enabled());
+        assert!(live.hold_enabled());
+        assert!(live.release_enabled());
+        assert!(!live.time_enabled());
+        live.reverb_type = 13;
+        assert!(!live.attack_enabled());
+        assert!(live.hold_enabled());
+        assert!(live.release_enabled());
+        live.reverb_type = 14;
+        assert!(!live.hold_enabled());
+        assert!(live.time_enabled());
+        assert!(live.highdamp_enabled());
+        assert!(!live.roomscale_enabled());
     }
 }

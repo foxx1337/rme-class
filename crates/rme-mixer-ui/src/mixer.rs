@@ -11,9 +11,9 @@ use rme_ucxii::{DeviceId, MeterDemand, UcxiiState};
 
 use crate::bind::{
     apply_writes_locally, capture_routing, category_for, clock_hardware_from_snapshot,
-    live_from_snapshot, pair_names, record_mix_writes, submix_labels, submix_output_index,
-    submix_slot_for_output, writes_for_clock_hardware, writes_for_edit, ClockHardwareLive, RowKind,
-    WriteOp,
+    live_from_snapshot, pair_names, record_mix_writes, reverb_echo_from_snapshot, submix_labels,
+    submix_output_index, submix_slot_for_output, writes_for_clock_hardware, writes_for_edit,
+    writes_for_reverb_echo, ClockHardwareLive, ReverbEchoLive, RowKind, WriteOp,
 };
 use crate::config::{load as load_config, save as save_config, MixerConfig};
 use crate::globals::{GlobalsPanel, GlobalsPanelEvent};
@@ -47,6 +47,8 @@ pub struct MixerApp {
     opened: Option<DeviceId>,
     clock_live: ClockHardwareLive,
     clock_held: Option<(ClockHardwareLive, Instant)>,
+    fx_live: ReverbEchoLive,
+    fx_held: Option<(ReverbEchoLive, Instant)>,
     applying: bool,
     pending_apply: bool,
     persist_dirty: bool,
@@ -161,6 +163,8 @@ impl MixerApp {
             opened: None,
             clock_live: ClockHardwareLive::default(),
             clock_held: None,
+            fx_live: ReverbEchoLive::default(),
+            fx_held: None,
             applying: false,
             pending_apply: false,
             persist_dirty: false,
@@ -222,6 +226,7 @@ impl MixerApp {
         };
         self.applying = true;
         self.apply_clock_hardware(&snap, window, cx);
+        self.apply_reverb_echo(&snap, window, cx);
         let submix = self.config.submix.min(19) as usize;
         let submix_stereo = snap.mix.output_stereo[submix] || snap.outputs[submix].stereo;
         for row in &mut self.strips {
@@ -350,12 +355,23 @@ impl MixerApp {
             }
             GlobalsPanelEvent::Edited => {
                 let live = self.globals.read(cx).live();
-                if live.same_controls(&self.clock_live) {
+                let fx = self.globals.read(cx).fx_live(cx);
+                let clock_changed = !live.same_controls(&self.clock_live);
+                let fx_changed = !fx.same_controls(&self.fx_live);
+                if !clock_changed && !fx_changed {
                     return;
                 }
-                let writes = writes_for_clock_hardware(&self.clock_live, &live);
-                self.clock_held = Some((live.clone(), Instant::now()));
-                self.clock_live = live;
+                let mut writes = Vec::new();
+                if clock_changed {
+                    writes.extend(writes_for_clock_hardware(&self.clock_live, &live));
+                    self.clock_held = Some((live.clone(), Instant::now()));
+                    self.clock_live = live;
+                }
+                if fx_changed {
+                    writes.extend(writes_for_reverb_echo(&self.fx_live, &fx));
+                    self.fx_held = Some((fx.clone(), Instant::now()));
+                    self.fx_live = fx;
+                }
                 if let Some(snap) = self.snapshot.as_mut() {
                     apply_writes_locally(snap, &writes);
                 }
@@ -397,6 +413,29 @@ impl MixerApp {
         }
     }
 
+    fn apply_reverb_echo(
+        &mut self,
+        snap: &UcxiiState,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let mut live = reverb_echo_from_snapshot(snap);
+        if let Some((held, at)) = self.fx_held.clone() {
+            if at.elapsed() < HOLD_LOCAL_EDIT && !live.same_controls(&held) {
+                live = held;
+            } else {
+                self.fx_held = None;
+            }
+        }
+        self.globals.read(cx).keep_dragged_fx(&mut live, cx);
+        if live != self.fx_live {
+            self.globals.update(cx, |panel, cx| {
+                panel.apply_fx(&live, window, cx);
+            });
+            self.fx_live = live;
+        }
+    }
+
     fn sync_midi_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let selected = self.opened.clone().or_else(|| {
             self.devices
@@ -424,9 +463,11 @@ impl MixerApp {
     }
 
     fn any_fader_dragging(&self, cx: &App) -> bool {
-        self.strips
-            .iter()
-            .any(|row| row.strip.read(cx).fader_dragging(cx))
+        self.globals.read(cx).fx_slider_dragging(cx)
+            || self
+                .strips
+                .iter()
+                .any(|row| row.strip.read(cx).fader_dragging(cx))
     }
 
     fn remember_routing(&mut self, snap: &UcxiiState) {

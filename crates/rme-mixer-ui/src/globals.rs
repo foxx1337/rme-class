@@ -1,4 +1,4 @@
-//! Right-hand MIDI, clock, and hardware panel.
+//! Right-hand MIDI, clock, hardware, reverb, and echo panel.
 
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::label::Label;
@@ -7,7 +7,8 @@ use gpui_kit::component::{ActiveTheme, IndexPath, Sizable as _};
 use gpui_kit::*;
 use rme_ucxii::DeviceId;
 
-use crate::bind::ClockHardwareLive;
+use crate::bind::{ClockHardwareLive, ReverbEchoLive};
+use crate::fx::{ReverbEchoEvent, ReverbEchoPanel};
 use crate::host::midi_port_label;
 use crate::scale::scaled_px;
 
@@ -36,6 +37,7 @@ pub struct GlobalsPanel {
     cc_mix: Entity<SelectState<SearchableVec<&'static str>>>,
     standalone_arc: Entity<SelectState<SearchableVec<&'static str>>>,
     lock_keys: Entity<SelectState<SearchableVec<&'static str>>>,
+    fx: Entity<ReverbEchoPanel>,
     midi_labels: Vec<String>,
     devices: Vec<DeviceId>,
     live: ClockHardwareLive,
@@ -55,8 +57,13 @@ impl GlobalsPanel {
         let cc_mix = select_static(CC_MIX_LABELS, 0, window, cx);
         let standalone_arc = select_static(STANDALONE_ARC_LABELS, 0, window, cx);
         let lock_keys = select_static(LOCK_KEYS_LABELS, 0, window, cx);
+        let fx = cx.new(|cx| ReverbEchoPanel::new(window, cx));
 
         let mut subscriptions = Vec::new();
+        subscriptions.push(cx.subscribe(&fx, |_, _, event, cx| {
+            let ReverbEchoEvent::Edited = event;
+            cx.emit(GlobalsPanelEvent::Edited);
+        }));
         subscriptions.push(cx.subscribe(&midi, |this, _, event, cx| {
             if this.applying {
                 return;
@@ -118,6 +125,7 @@ impl GlobalsPanel {
             cc_mix,
             standalone_arc,
             lock_keys,
+            fx,
             midi_labels: Vec::new(),
             devices: Vec::new(),
             live: ClockHardwareLive::default(),
@@ -130,12 +138,27 @@ impl GlobalsPanel {
     pub fn set_ui_scale(&mut self, scale: f32, cx: &mut Context<Self>) {
         if (self.ui_scale - scale).abs() > f32::EPSILON {
             self.ui_scale = scale;
+            self.fx
+                .update(cx, |panel, cx| panel.set_ui_scale(scale, cx));
             cx.notify();
         }
     }
 
     pub fn live(&self) -> ClockHardwareLive {
         self.live.clone()
+    }
+
+    pub fn fx_live(&self, cx: &App) -> ReverbEchoLive {
+        self.fx.read(cx).live()
+    }
+
+    pub fn fx_slider_dragging(&self, cx: &App) -> bool {
+        self.fx.read(cx).slider_dragging()
+    }
+
+    pub fn keep_dragged_fx(&self, live: &mut ReverbEchoLive, cx: &App) {
+        let current = self.fx.read(cx).live();
+        self.fx.read(cx).keep_dragged(live, &current);
     }
 
     pub fn set_devices(
@@ -193,6 +216,12 @@ impl GlobalsPanel {
         set_enum(&self.lock_keys, live.lock_keys, window, cx);
         self.applying = false;
         cx.notify();
+    }
+
+    pub fn apply_fx(&mut self, live: &ReverbEchoLive, window: &mut Window, cx: &mut Context<Self>) {
+        self.fx.update(cx, |panel, cx| {
+            panel.apply_live(live, window, cx);
+        });
     }
 
     fn toggle(&mut self, field: BoolField, on: bool, cx: &mut Context<Self>) {
@@ -332,6 +361,7 @@ impl Render for GlobalsPanel {
                 BoolField::RemapKeys,
                 cx,
             ))
+            .child(self.fx.clone())
     }
 }
 
