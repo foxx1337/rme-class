@@ -8,7 +8,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::db::VolumeScale;
-use crate::scale::{scaled, scaled_px};
+use crate::scale::{scaled, scaled_px, GAP_1, INPUT_SM, TEXT_SM, TEXT_XS};
 
 const TRACK_WIDTH: f32 = 6.0;
 const THUMB_WIDTH: f32 = 20.0;
@@ -576,9 +576,13 @@ impl Render for VolumeFader {
                         theme.foreground
                     }),
             );
-        let input = div()
-            .w(scaled_px(self.input_width, scale))
-            .child(Input::new(&self.input).small().disabled(self.disabled));
+        let input = div().w(scaled_px(self.input_width, scale)).child(
+            Input::new(&self.input)
+                .small()
+                .h(scaled(INPUT_SM, scale))
+                .text_size(scaled(TEXT_SM, scale))
+                .disabled(self.disabled),
+        );
         let controls = if self.hide_box {
             div()
                 .id(SharedString::from(format!("{}-wheel", self.id)))
@@ -591,7 +595,7 @@ impl Render for VolumeFader {
                 .flex()
                 .flex_col()
                 .items_center()
-                .gap_1()
+                .gap(scaled(GAP_1, scale))
                 .on_scroll(cx.listener(Self::on_scroll))
                 .child(track)
                 .child(input)
@@ -601,7 +605,7 @@ impl Render for VolumeFader {
                 .id(SharedString::from(format!("{}-wheel", self.id)))
                 .flex()
                 .items_start()
-                .gap_1()
+                .gap(scaled(GAP_1, scale))
                 .on_scroll(cx.listener(Self::on_scroll))
                 .child(track)
                 .child(input)
@@ -613,12 +617,13 @@ impl Render for VolumeFader {
             .flex()
             .flex_col()
             .items_center()
-            .gap_1()
+            .gap(scaled(GAP_1, scale))
             .when(self.disabled, |this| this.opacity(0.55))
             .when(!self.label.is_empty(), |this| {
                 this.child(
                     div()
-                        .text_xs()
+                        .text_size(scaled(TEXT_XS, scale))
+                        .whitespace_nowrap()
                         .text_color(theme.muted_foreground)
                         .child(self.label.clone()),
                 )

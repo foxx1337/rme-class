@@ -5,7 +5,7 @@ use gpui_kit::component::ActiveTheme;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use crate::scale::scaled;
+use crate::scale::{scaled, GAP_1, TEXT_XS};
 
 const TRACK_WIDTH: f32 = 89.0;
 const TRACK_HEIGHT: f32 = 4.0;
@@ -174,11 +174,12 @@ impl Render for BalanceControl {
             .flex()
             .flex_col()
             .items_center()
-            .gap_1()
+            .gap(scaled(GAP_1, scale))
             .on_scroll(cx.listener(Self::on_scroll))
             .child(
                 div()
-                    .text_xs()
+                    .text_size(scaled(TEXT_XS, scale))
+                    .whitespace_nowrap()
                     .line_height(scaled(LABEL_LINE_HEIGHT, scale))
                     .text_color(theme.muted_foreground)
                     .child(self.label.clone()),
@@ -244,7 +245,8 @@ impl Render for BalanceControl {
             )
             .child(
                 div()
-                    .text_xs()
+                    .text_size(scaled(TEXT_XS, scale))
+                    .whitespace_nowrap()
                     .line_height(scaled(LABEL_LINE_HEIGHT, scale))
                     .text_color(theme.foreground)
                     .child(readout),

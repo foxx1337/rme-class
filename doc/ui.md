@@ -119,7 +119,9 @@ through the window rem size. The Input, Playback, and Output rows stay
 left of the right-hand panel and resize with the window. Their width is
 the window minus padding, the panel gap, and the panel plus its scrollbar
 gutter. If a row, including split pairs or an open pop-out, is wider than
-that space, the strips shrink further so they still fit. Those rows do
+that space, the strips shrink further so they still fit. Strip text,
+padding, and internal gaps follow that strip scale, the same way card
+width does. Category labels and channel names stay on one line. Those rows do
 not scroll horizontally. The right-hand MIDI, Clock, Hardware, Reverb, Echo,
 Control Room, and Room EQ panel stays beside those rows. That panel scrolls vertically
 and shows a vertical scroll bar. The default window is 1600×1320 so the title, Submix,

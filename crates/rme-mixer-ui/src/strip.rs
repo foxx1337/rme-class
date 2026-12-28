@@ -17,7 +17,7 @@ use crate::fader::TRACK_HIT_WIDTH;
 use crate::live::StripLive;
 use crate::meter::{LevelMeter, MeterPair};
 use crate::pair::{stereo_pair_name, VolumePair, VolumePairEvent, FADER_HEIGHT};
-use crate::scale::{scaled, scaled_px};
+use crate::scale::{scaled, scaled_px, BUTTON_SM, GAP_1, GAP_2, INPUT_SM, TEXT_SM, TEXT_XS};
 use crate::settings::SettingsPanel;
 use crate::stereo::StereoVolume;
 
@@ -739,11 +739,13 @@ impl ChannelStrip {
         let popout_buttons = div()
             .flex()
             .flex_col()
-            .gap_1()
+            .gap(scaled(GAP_1, scale))
             .child(
                 Button::new(SharedString::from(format!("{card_id}-settings")))
                     .small()
                     .compact()
+                    .h(scaled(BUTTON_SM, scale))
+                    .text_size(scaled(TEXT_SM, scale))
                     .w(scaled_px(POPOUT_BUTTON_WIDTH, scale))
                     .label("⚙")
                     .tooltip("Settings")
@@ -757,6 +759,8 @@ impl ChannelStrip {
                     Button::new(SharedString::from(format!("{card_id}-eq")))
                         .small()
                         .compact()
+                        .h(scaled(BUTTON_SM, scale))
+                        .text_size(scaled(TEXT_SM, scale))
                         .w(scaled_px(POPOUT_BUTTON_WIDTH, scale))
                         .label("EQ")
                         .tooltip("Equalizer")
@@ -769,6 +773,8 @@ impl ChannelStrip {
                     Button::new(SharedString::from(format!("{card_id}-dyn")))
                         .small()
                         .compact()
+                        .h(scaled(BUTTON_SM, scale))
+                        .text_size(scaled(TEXT_SM, scale))
                         .w(scaled_px(POPOUT_BUTTON_WIDTH, scale))
                         .label("D")
                         .tooltip("Dynamics")
@@ -825,10 +831,12 @@ impl ChannelStrip {
             .flex()
             .flex_col()
             .w_full()
-            .gap_1()
+            .gap(scaled(GAP_1, scale))
             .child(
                 Checkbox::new(SharedString::from(format!("{card_id}-stereo")))
                     .small()
+                    .gap(scaled(GAP_2, scale))
+                    .text_size(scaled(TEXT_SM, scale))
                     .label("Stereo")
                     .checked(stereo_checked)
                     .on_change(cx.listener(move |this, checked: &bool, window, cx| {
@@ -850,7 +858,7 @@ impl ChannelStrip {
                 div()
                     .flex()
                     .items_end()
-                    .gap_1()
+                    .gap(scaled(GAP_1, scale))
                     .w_full()
                     .child(meters)
                     .child(fader)
@@ -861,8 +869,8 @@ impl ChannelStrip {
             .id(SharedString::from(format!("{card_id}-card")))
             .flex()
             .flex_col()
-            .gap_1()
-            .p_2()
+            .gap(scaled(GAP_1, scale))
+            .p(scaled(STRIP_PAD, scale))
             .w(scaled(STRIP_WIDTH, scale))
             .min_w(scaled(STRIP_WIDTH, scale))
             .max_w(scaled(STRIP_WIDTH, scale))
@@ -883,13 +891,15 @@ impl ChannelStrip {
             )
             .child(
                 div()
-                    .text_xs()
+                    .text_size(scaled(TEXT_XS, scale))
+                    .whitespace_nowrap()
                     .text_color(theme.muted_foreground)
                     .child(category.label()),
             )
             .child(
                 div()
-                    .text_sm()
+                    .text_size(scaled(TEXT_SM, scale))
+                    .whitespace_nowrap()
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(theme.foreground)
                     .child(title),
@@ -897,10 +907,12 @@ impl ChannelStrip {
             .child(
                 div()
                     .flex()
-                    .gap_1()
+                    .gap(scaled(GAP_1, scale))
                     .child(
                         Button::new(SharedString::from(format!("{card_id}-mute")))
                             .small()
+                            .h(scaled(BUTTON_SM, scale))
+                            .text_size(scaled(TEXT_SM, scale))
                             .label("M")
                             .tooltip("Mute")
                             .selected(mute)
@@ -915,6 +927,8 @@ impl ChannelStrip {
                     .child(
                         Button::new(SharedString::from(format!("{card_id}-solo")))
                             .small()
+                            .h(scaled(BUTTON_SM, scale))
+                            .text_size(scaled(TEXT_SM, scale))
                             .label("S")
                             .tooltip("Solo")
                             .selected(solo)
@@ -940,7 +954,12 @@ impl ChannelStrip {
                             });
                         }
                     })
-                    .child(Input::new(&volume_input).small()),
+                    .child(
+                        Input::new(&volume_input)
+                            .small()
+                            .h(scaled(INPUT_SM, scale))
+                            .text_size(scaled(TEXT_SM, scale)),
+                    ),
             );
 
         let panel = popout.map(|kind| {
@@ -948,8 +967,8 @@ impl ChannelStrip {
                 .id(SharedString::from(format!("{card_id}-popout")))
                 .flex()
                 .flex_col()
-                .gap_1()
-                .p_2()
+                .gap(scaled(GAP_1, scale))
+                .p(scaled(STRIP_PAD, scale))
                 .rounded_md()
                 .border_1()
                 .border_color(theme.border)
@@ -962,13 +981,15 @@ impl ChannelStrip {
                     |this| {
                         this.child(
                             div()
-                                .text_sm()
+                                .text_size(scaled(TEXT_SM, scale))
+                                .whitespace_nowrap()
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .child(kind.title()),
                         )
                         .child(
                             div()
-                                .text_xs()
+                                .text_size(scaled(TEXT_XS, scale))
+                                .whitespace_nowrap()
                                 .text_color(theme.muted_foreground)
                                 .child(category.label()),
                         )
@@ -989,7 +1010,7 @@ impl ChannelStrip {
         div()
             .flex()
             .items_start()
-            .gap_2()
+            .gap(scaled(POPOUT_GAP, scale))
             .child(strip)
             .when_some(panel, |this, panel| this.child(panel))
     }
@@ -1031,7 +1052,7 @@ impl Render for ChannelStrip {
             div()
                 .flex()
                 .items_start()
-                .gap_2()
+                .gap(scaled(POPOUT_GAP, self.ui_scale))
                 .child(self.render_strip(StripSide::Left, cx))
                 .child(self.render_strip(StripSide::Right, cx))
                 .into_any_element()

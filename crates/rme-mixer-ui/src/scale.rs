@@ -26,6 +26,18 @@ pub const MIXER_PAD: f32 = 12.0;
 pub const MIXER_PANEL_GAP: f32 = 12.0;
 /// Gap between strip pairs in a row (`gap_2`).
 pub const MIXER_ROW_GAP: f32 = 8.0;
+/// `text_xs` at scale 1.
+pub const TEXT_XS: f32 = 12.0;
+/// `text_sm` at scale 1.
+pub const TEXT_SM: f32 = 14.0;
+/// `gap_1` at scale 1.
+pub const GAP_1: f32 = 4.0;
+/// `gap_2` and `p_2` at scale 1.
+pub const GAP_2: f32 = 8.0;
+/// Small button height (`h_6`) at scale 1.
+pub const BUTTON_SM: f32 = 24.0;
+/// Small input height (`h_8`) at scale 1.
+pub const INPUT_SM: f32 = 32.0;
 
 /// Width left for the three strip rows after padding, the panel gap, and the
 /// right-hand panel including its scrollbar gutter.
@@ -92,5 +104,11 @@ mod tests {
         assert!(fitted < 1.0);
         assert!((1500.0 * fitted - 1288.0).abs() < 1e-3);
         assert!((fit_scale(1.0, 1000.0, 1288.0) - 1.0).abs() < 1e-5);
+    }
+
+    #[test]
+    fn strip_text_follows_strip_scale() {
+        assert!((f32::from(super::scaled(super::TEXT_XS, 0.5)) - 6.0).abs() < 1e-5);
+        assert!((f32::from(super::scaled(super::GAP_2, 0.5)) - 4.0).abs() < 1e-5);
     }
 }

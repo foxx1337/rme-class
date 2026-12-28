@@ -10,6 +10,7 @@ use crate::balance::{BalanceControl, BalanceEvent};
 use crate::db::VolumeScale;
 use crate::fader::{VolumeFader, VolumeFaderEvent};
 use crate::meter::{LevelMeter, MeterPair};
+use crate::scale::{scaled, GAP_1, GAP_2, TEXT_SM};
 use crate::stereo::{ChannelSide, StereoVolume};
 
 /// Main strip fader travel, sized so the fixed strip matches Settings.
@@ -298,12 +299,16 @@ impl VolumePair {
             .update(cx, |fader, cx| fader.set_value_db(right, window, cx));
     }
 
-    fn strip_card(theme: &gpui_kit::component::Theme, child: impl IntoElement) -> impl IntoElement {
+    fn strip_card(
+        theme: &gpui_kit::component::Theme,
+        scale: f32,
+        child: impl IntoElement,
+    ) -> impl IntoElement {
         div()
             .flex()
             .flex_col()
-            .gap_1()
-            .p_2()
+            .gap(scaled(GAP_1, scale))
+            .p(scaled(GAP_2, scale))
             .rounded_md()
             .border_1()
             .border_color(theme.border)
@@ -311,9 +316,14 @@ impl VolumePair {
             .child(child)
     }
 
-    fn strip_title(theme: &gpui_kit::component::Theme, title: SharedString) -> impl IntoElement {
+    fn strip_title(
+        theme: &gpui_kit::component::Theme,
+        title: SharedString,
+        scale: f32,
+    ) -> impl IntoElement {
         div()
-            .text_sm()
+            .text_size(scaled(TEXT_SM, scale))
+            .whitespace_nowrap()
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(theme.foreground)
             .child(title)
@@ -323,6 +333,8 @@ impl VolumePair {
         let checkbox_id = SharedString::from(format!("{}-stereo", self.id));
         Checkbox::new(checkbox_id)
             .small()
+            .gap(scaled(GAP_2, self.ui_scale))
+            .text_size(scaled(TEXT_SM, self.ui_scale))
             .label("Stereo")
             .checked(stereo)
             .on_change(cx.listener(|this, checked, window, cx| {
@@ -342,9 +354,9 @@ impl Render for VolumePair {
             let body = div()
                 .flex()
                 .flex_col()
-                .gap_1()
+                .gap(scaled(GAP_1, ui_scale))
                 .when(self.chrome, |this| {
-                    this.child(Self::strip_title(&theme, title))
+                    this.child(Self::strip_title(&theme, title, ui_scale))
                 })
                 .child(self.stereo_checkbox(stereo, cx))
                 .child(self.balance.clone())
@@ -352,7 +364,7 @@ impl Render for VolumePair {
                     div()
                         .flex()
                         .items_end()
-                        .gap_1()
+                        .gap(scaled(GAP_1, ui_scale))
                         .child(
                             MeterPair::new(format!("{}-meters", self.id), self.peak_l, self.peak_r)
                                 .height(FADER_HEIGHT)
@@ -361,7 +373,7 @@ impl Render for VolumePair {
                         .child(self.linked.clone()),
                 );
             if self.chrome {
-                Self::strip_card(&theme, body).into_any_element()
+                Self::strip_card(&theme, ui_scale, body).into_any_element()
             } else {
                 body.into_any_element()
             }
@@ -369,15 +381,15 @@ impl Render for VolumePair {
             let left_card = div()
                 .flex()
                 .flex_col()
-                .gap_1()
+                .gap(scaled(GAP_1, ui_scale))
                 .when(self.chrome, |this| {
-                    this.child(Self::strip_title(&theme, self.left_name.clone()))
+                    this.child(Self::strip_title(&theme, self.left_name.clone(), ui_scale))
                 })
                 .child(
                     div()
                         .flex()
                         .items_end()
-                        .gap_1()
+                        .gap(scaled(GAP_1, ui_scale))
                         .child(
                             LevelMeter::new(format!("{}-meter-l", self.id), self.peak_l)
                                 .height(FADER_HEIGHT)
@@ -388,15 +400,15 @@ impl Render for VolumePair {
             let right_card = div()
                 .flex()
                 .flex_col()
-                .gap_1()
+                .gap(scaled(GAP_1, ui_scale))
                 .when(self.chrome, |this| {
-                    this.child(Self::strip_title(&theme, self.right_name.clone()))
+                    this.child(Self::strip_title(&theme, self.right_name.clone(), ui_scale))
                 })
                 .child(
                     div()
                         .flex()
                         .items_end()
-                        .gap_1()
+                        .gap(scaled(GAP_1, ui_scale))
                         .child(
                             LevelMeter::new(format!("{}-meter-r", self.id), self.peak_r)
                                 .height(FADER_HEIGHT)
@@ -407,19 +419,19 @@ impl Render for VolumePair {
             div()
                 .flex()
                 .flex_col()
-                .gap_1()
+                .gap(scaled(GAP_1, ui_scale))
                 .child(self.stereo_checkbox(stereo, cx))
                 .child(
                     div()
                         .flex()
-                        .gap_2()
+                        .gap(scaled(GAP_2, ui_scale))
                         .child(if self.chrome {
-                            Self::strip_card(&theme, left_card).into_any_element()
+                            Self::strip_card(&theme, ui_scale, left_card).into_any_element()
                         } else {
                             left_card.into_any_element()
                         })
                         .child(if self.chrome {
-                            Self::strip_card(&theme, right_card).into_any_element()
+                            Self::strip_card(&theme, ui_scale, right_card).into_any_element()
                         } else {
                             right_card.into_any_element()
                         }),
