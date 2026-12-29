@@ -803,6 +803,11 @@ fn do_set(
     store_local_register(shared, reg, raw);
     write_reg(transport, reg, raw)?;
     note_pending(pending, reg, raw);
+    // Some UCX II firmware ignores Room EQ writes at 0x3400 and only keeps
+    // the same value written at the dump address 0x35D0.
+    if let Some(read) = roomeq_read_reg(reg) {
+        write_reg(transport, read, raw)?;
+    }
     Ok(())
 }
 

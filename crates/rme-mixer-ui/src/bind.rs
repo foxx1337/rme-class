@@ -2331,9 +2331,16 @@ fn room_eq_channel_restore(
     fallback: &RoomEqChannelLive,
 ) -> (RoomEqChannelLive, bool) {
     let mut missing = false;
-    let enabled = room_eq_field(snap, out, Control::RoomEq, &mut missing)
-        .map(|raw| raw != 0)
-        .unwrap_or(fallback.enabled);
+    let enabled = match room_eq_field(snap, out, Control::RoomEq, &mut missing) {
+        Some(0) => false,
+        Some(1) => true,
+        Some(_) => {
+            // This card dumps 50 on the enable register. That is not on or off.
+            missing = true;
+            fallback.enabled
+        }
+        None => fallback.enabled,
+    };
     let delay_s = room_eq_field(snap, out, Control::RoomEqDelay, &mut missing)
         .map(|raw| room_eq_scaled_raw(Control::RoomEqDelay, raw))
         .unwrap_or(fallback.delay_s);
@@ -2401,6 +2408,23 @@ pub fn clamp_room_eq_channel(mut live: RoomEqChannelLive) -> RoomEqChannelLive {
         band.q = snap_f32(band.q, 0.4, 9.9, 0.1);
     }
     live
+}
+
+/// Write saved enable when the dump enable register is not 0 or 1.
+pub fn writes_for_invalid_room_eq_enable(snap: &UcxiiState, live: &RoomEqLive) -> Vec<WriteOp> {
+    let mut writes = Vec::new();
+    for out in 0..OUTPUTS {
+        let mut missing = false;
+        match room_eq_field(snap, out as u8, Control::RoomEq, &mut missing) {
+            Some(0) | Some(1) => {}
+            _ => writes.push(WriteOp::Set {
+                ctl: Control::RoomEq,
+                target: Target::Output(out as u8),
+                value: Value::Bool(live.outputs[out].enabled),
+            }),
+        }
+    }
+    writes
 }
 
 pub fn writes_for_room_eq(before: &RoomEqLive, after: &RoomEqLive) -> Vec<WriteOp> {
@@ -3887,5 +3911,13 @@ mod tests {
         assert!(!from_dump.outputs[2].enabled);
         assert!((from_dump.outputs[2].bands[0].gain_db - 1.5).abs() < 1e-5);
         assert_eq!(from_dump.outputs[2].bands[0].freq, 200);
+
+        let mut invalid = UcxiiState::new();
+        invalid.registers.insert(read + 1, 50);
+        saved_live.outputs[2].enabled = false;
+        let saved_off = saved_from_room_eq(&saved_live);
+        let (kept_off, missing_enable) = room_eq_restore(&invalid, Some(&saved_off));
+        assert!(missing_enable);
+        assert!(!kept_off.outputs[2].enabled);
     }
 }

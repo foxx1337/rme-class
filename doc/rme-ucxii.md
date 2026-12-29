@@ -212,7 +212,10 @@ on a live card:
 - Dynamics meters `0x3180`, autolevel meters `0x3380`, and DURec
   `0x3580`/`0x3581` can arrive later still, around three seconds.
 - Room EQ is reported from the read base `0x35D0 + (out << 5)`, not the write
-  base `0x3400`. A write still stores both registers locally.
+  base `0x3400`. A write still stores both registers locally. Some firmware
+  keeps a Room EQ write only when the same value is also written to `0x35D0`.
+  The enable dump is 0 or 1 on a normal card. This unit dumps 50 there, which
+  is not an enable value.
 
 The dump does not restore playback stereo or channel names. The crate keeps
 those locally and reapplies `RestoreHint` after the dump.

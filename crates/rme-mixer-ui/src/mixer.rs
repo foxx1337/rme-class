@@ -13,7 +13,7 @@ use crate::bind::{
     apply_writes_locally, capture_routing, category_for, clock_hardware_from_snapshot,
     control_room_from_snapshot, live_from_snapshot, main_out_labels, pair_names, record_mix_writes,
     reverb_echo_from_snapshot, room_eq_from_snapshot, room_eq_output_labels, room_eq_restore,
-    saved_from_room_eq, submix_labels,
+    saved_from_room_eq, submix_labels, writes_for_invalid_room_eq_enable,
     submix_output_index, submix_slot_for_output, writes_for_clock_hardware,
     writes_for_control_room, writes_for_edit, writes_for_reverb_echo, writes_for_room_eq,
     ClockHardwareLive, ControlRoomLive, ReverbEchoLive, RoomEqLive, RowKind, WriteOp,
@@ -621,7 +621,8 @@ impl MixerApp {
         self.globals.read(cx).keep_dragged_room_eq(&mut live, cx);
         if missing && self.room_eq_restore_pending && self.config.room_eq.is_some() {
             let dumped = room_eq_from_snapshot(snap);
-            let writes = writes_for_room_eq(&dumped, &live);
+            let mut writes = writes_for_room_eq(&dumped, &live);
+            writes.extend(writes_for_invalid_room_eq_enable(snap, &live));
             if !writes.is_empty() {
                 if let Some(snap) = self.snapshot.as_mut() {
                     apply_writes_locally(snap, &writes);
