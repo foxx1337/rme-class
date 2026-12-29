@@ -311,7 +311,6 @@ impl SettingsPanel {
         if let Some(cal) = &self.volume_cal {
             cal.update(cx, |fader, cx| fader.set_ui_scale(scale, cx));
         }
-        cx.notify();
     }
 
     pub fn slider_dragging(&self, cx: &App) -> bool {

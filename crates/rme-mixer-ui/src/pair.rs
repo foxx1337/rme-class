@@ -213,7 +213,6 @@ impl VolumePair {
             .update(cx, |fader, cx| fader.set_ui_scale(scale, cx));
         self.balance
             .update(cx, |balance, cx| balance.set_ui_scale(scale, cx));
-        cx.notify();
     }
 
     pub fn volume_dragging(&self, cx: &App) -> bool {

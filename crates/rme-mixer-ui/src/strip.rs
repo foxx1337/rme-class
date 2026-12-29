@@ -242,9 +242,41 @@ impl StripChrome {
     }
 }
 
+#[derive(Clone)]
+struct CardIds {
+    card: SharedString,
+    settings: SharedString,
+    eq: SharedString,
+    dynamics: SharedString,
+    meters: SharedString,
+    meter: SharedString,
+    stereo: SharedString,
+    mute: SharedString,
+    solo: SharedString,
+    box_wheel: SharedString,
+    popout: SharedString,
+}
+
+impl CardIds {
+    fn new(card_id: &str) -> Self {
+        Self {
+            card: format!("{card_id}-card").into(),
+            settings: format!("{card_id}-settings").into(),
+            eq: format!("{card_id}-eq").into(),
+            dynamics: format!("{card_id}-dyn").into(),
+            meters: format!("{card_id}-meters").into(),
+            meter: format!("{card_id}-meter").into(),
+            stereo: format!("{card_id}-stereo").into(),
+            mute: format!("{card_id}-mute").into(),
+            solo: format!("{card_id}-solo").into(),
+            box_wheel: format!("{card_id}-box-wheel").into(),
+            popout: format!("{card_id}-popout").into(),
+        }
+    }
+}
+
 /// One category pair: a joined stereo strip, or two independent mono strips.
 pub struct ChannelStrip {
-    id: SharedString,
     category: StripCategory,
     left_name: SharedString,
     right_name: SharedString,
@@ -252,6 +284,9 @@ pub struct ChannelStrip {
     stereo: StripChrome,
     left: StripChrome,
     right: StripChrome,
+    stereo_ids: CardIds,
+    left_ids: CardIds,
+    right_ids: CardIds,
     applying: bool,
     applying_scale: bool,
     ui_scale: f32,
@@ -289,6 +324,9 @@ impl ChannelStrip {
         let stereo_chrome = StripChrome::new(&format!("{id}-stereo"), category, cx);
         let left = StripChrome::new(&format!("{id}-left"), category, cx);
         let right = StripChrome::new(&format!("{id}-right"), category, cx);
+        let stereo_ids = CardIds::new(&format!("{id}-stereo"));
+        let left_ids = CardIds::new(&format!("{id}-left"));
+        let right_ids = CardIds::new(&format!("{id}-right"));
         let mut subscriptions = vec![
             cx.observe(&pair, |this, _, cx| {
                 if !this.applying_scale {
@@ -309,7 +347,6 @@ impl ChannelStrip {
             }
         }
         Self {
-            id,
             category,
             left_name,
             right_name,
@@ -317,6 +354,9 @@ impl ChannelStrip {
             stereo: stereo_chrome,
             left,
             right,
+            stereo_ids,
+            left_ids,
+            right_ids,
             applying: false,
             applying_scale: false,
             ui_scale: 1.0,
@@ -726,9 +766,13 @@ impl ChannelStrip {
             StripSide::Right => right_fader.clone(),
         };
         let volume_input = active_fader.read(cx).input();
-        let (card_id, title, chrome_snapshot) = match side {
+        let ids = match side {
+            StripSide::Stereo => self.stereo_ids.clone(),
+            StripSide::Left => self.left_ids.clone(),
+            StripSide::Right => self.right_ids.clone(),
+        };
+        let (title, chrome_snapshot) = match side {
             StripSide::Stereo => (
-                format!("{}-stereo", self.id),
                 stereo_pair_name(&self.left_name, &self.right_name),
                 (
                     self.stereo.mute,
@@ -742,7 +786,6 @@ impl ChannelStrip {
                 ),
             ),
             StripSide::Left => (
-                format!("{}-left", self.id),
                 self.left_name.to_string(),
                 (
                     self.left.mute,
@@ -756,7 +799,6 @@ impl ChannelStrip {
                 ),
             ),
             StripSide::Right => (
-                format!("{}-right", self.id),
                 self.right_name.to_string(),
                 (
                     self.right.mute,
@@ -777,7 +819,7 @@ impl ChannelStrip {
             .flex_col()
             .gap(scaled(GAP_1, scale))
             .child(
-                Button::new(SharedString::from(format!("{card_id}-settings")))
+                Button::new(ids.settings.clone())
                     .small()
                     .compact()
                     .h(scaled(BUTTON_SM, scale))
@@ -792,7 +834,7 @@ impl ChannelStrip {
             )
             .when(category.has_eq_dyn(), |this| {
                 this.child(
-                    Button::new(SharedString::from(format!("{card_id}-eq")))
+                    Button::new(ids.eq.clone())
                         .small()
                         .compact()
                         .h(scaled(BUTTON_SM, scale))
@@ -806,7 +848,7 @@ impl ChannelStrip {
                         })),
                 )
                 .child(
-                    Button::new(SharedString::from(format!("{card_id}-dyn")))
+                    Button::new(ids.dynamics.clone())
                         .small()
                         .compact()
                         .h(scaled(BUTTON_SM, scale))
@@ -827,7 +869,7 @@ impl ChannelStrip {
                 div()
                     .w(scaled_px(METER_PAIR_WIDTH, scale))
                     .child(
-                        MeterPair::new(format!("{card_id}-meters"), peak_l, peak_r)
+                        MeterPair::new(ids.meters.clone(), peak_l, peak_r)
                             .height(FADER_HEIGHT)
                             .ui_scale(scale),
                     )
@@ -841,7 +883,7 @@ impl ChannelStrip {
                     .flex()
                     .justify_end()
                     .child(
-                        LevelMeter::new(format!("{card_id}-meter"), peak_l)
+                        LevelMeter::new(ids.meter.clone(), peak_l)
                             .height(FADER_HEIGHT)
                             .ui_scale(scale),
                     )
@@ -855,7 +897,7 @@ impl ChannelStrip {
                     .flex()
                     .justify_end()
                     .child(
-                        LevelMeter::new(format!("{card_id}-meter"), peak_r)
+                        LevelMeter::new(ids.meter.clone(), peak_r)
                             .height(FADER_HEIGHT)
                             .ui_scale(scale),
                     )
@@ -869,7 +911,7 @@ impl ChannelStrip {
             .w_full()
             .gap(scaled(GAP_1, scale))
             .child(
-                Checkbox::new(SharedString::from(format!("{card_id}-stereo")))
+                Checkbox::new(ids.stereo.clone())
                     .small()
                     .gap(scaled(GAP_2, scale))
                     .text_size(scaled(TEXT_SM, scale))
@@ -902,7 +944,7 @@ impl ChannelStrip {
             );
 
         let strip = div()
-            .id(SharedString::from(format!("{card_id}-card")))
+            .id(ids.card.clone())
             .flex()
             .flex_col()
             .gap(scaled(GAP_1, scale))
@@ -945,7 +987,7 @@ impl ChannelStrip {
                     .flex()
                     .gap(scaled(GAP_1, scale))
                     .child(
-                        Button::new(SharedString::from(format!("{card_id}-mute")))
+                        Button::new(ids.mute.clone())
                             .small()
                             .h(scaled(BUTTON_SM, scale))
                             .text_size(scaled(TEXT_SM, scale))
@@ -961,7 +1003,7 @@ impl ChannelStrip {
                             })),
                     )
                     .child(
-                        Button::new(SharedString::from(format!("{card_id}-solo")))
+                        Button::new(ids.solo.clone())
                             .small()
                             .h(scaled(BUTTON_SM, scale))
                             .text_size(scaled(TEXT_SM, scale))
@@ -980,7 +1022,7 @@ impl ChannelStrip {
             .child(faders)
             .child(
                 div()
-                    .id(SharedString::from(format!("{card_id}-box-wheel")))
+                    .id(ids.box_wheel.clone())
                     .w(scaled_px(VOLUME_BOX_WIDTH, scale))
                     .on_scroll({
                         let fader = active_fader.clone();
@@ -1000,7 +1042,7 @@ impl ChannelStrip {
 
         let panel = popout.map(|kind| {
             let mut body = div()
-                .id(SharedString::from(format!("{card_id}-popout")))
+                .id(ids.popout.clone())
                 .flex()
                 .flex_col()
                 .gap(scaled(GAP_1, scale))

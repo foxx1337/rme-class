@@ -118,10 +118,11 @@ impl VolumeFader {
     }
 
     /// Window scale. Pixel constants stay the size at scale 1.
-    pub fn set_ui_scale(&mut self, scale: f32, cx: &mut Context<Self>) {
+    pub fn set_ui_scale(&mut self, scale: f32, _cx: &mut Context<Self>) {
+        // The strip re-renders on resize. A child notify would dirty every
+        // fader again on the same frame.
         if (self.ui_scale - scale).abs() > f32::EPSILON {
             self.ui_scale = scale;
-            cx.notify();
         }
     }
 

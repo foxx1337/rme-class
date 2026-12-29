@@ -67,10 +67,9 @@ impl BalanceControl {
         self.dragging
     }
 
-    pub fn set_ui_scale(&mut self, scale: f32, cx: &mut Context<Self>) {
+    pub fn set_ui_scale(&mut self, scale: f32, _cx: &mut Context<Self>) {
         if (self.ui_scale - scale).abs() > f32::EPSILON {
             self.ui_scale = scale;
-            cx.notify();
         }
     }
 

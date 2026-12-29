@@ -103,6 +103,8 @@ card snapshot. A resize frame skips strip scale work when the fitted scale
 did not change. The fitted strip scale is reused until the viewport, a
 stereo flag, or an open pop-out changes. Settings, EQ, and Dynamics panels
 are created when that pop-out opens, and they show the current values.
+During a drag the strips keep resizing. Scale updates the strip once per
+frame, and the faders and pop-out controls follow that same redraw.
 Dynamics and Auto Level meters are requested only while a D pop-out is
 open. The Submix dropdown is 140 px wide at scale 1. A Dark checkbox on the title row
 switches the theme. UI-only choices persist in `$XDG_CONFIG_HOME/rme-mixer/ui.toml`, or

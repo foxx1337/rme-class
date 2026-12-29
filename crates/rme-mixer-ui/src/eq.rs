@@ -294,7 +294,6 @@ impl EqPanel {
         for gain in &self.gains {
             gain.update(cx, |fader, cx| fader.set_ui_scale(scale, cx));
         }
-        cx.notify();
     }
 
     pub fn slider_dragging(&self, cx: &App) -> bool {
