@@ -41,6 +41,14 @@ struct RowStrip {
 
 const HOLD_LOCAL_EDIT: Duration = Duration::from_millis(500);
 
+#[derive(Clone, Debug, PartialEq)]
+struct StripScaleCache {
+    viewport: (f32, f32),
+    window_scale: f32,
+    layout: Vec<(bool, [Option<crate::strip::PopoutKind>; 3])>,
+    strip_scale: f32,
+}
+
 pub struct MixerApp {
     strips: Vec<RowStrip>,
     submix: Entity<SelectState<SearchableVec<&'static str>>>,
@@ -66,6 +74,7 @@ pub struct MixerApp {
     routing_playback: bool,
     pending_window_bounds: Option<(f32, f32, f32, f32)>,
     window_bounds_changed_at: Option<Instant>,
+    strip_scale_cache: Option<StripScaleCache>,
     _subscriptions: Vec<Subscription>,
     _poll: Task<()>,
 }
@@ -186,6 +195,7 @@ impl MixerApp {
             routing_playback,
             pending_window_bounds: None,
             window_bounds_changed_at: None,
+            strip_scale_cache: None,
             _subscriptions: subscriptions,
             _poll: poll,
         }
@@ -565,9 +575,11 @@ impl MixerApp {
         cx: &mut Context<Self>,
     ) {
         let labels = main_out_labels(Some(snap));
-        self.globals.update(cx, |panel, cx| {
-            panel.set_main_out_labels(labels, window, cx);
-        });
+        if self.globals.read(cx).main_out_labels(cx) != labels {
+            self.globals.update(cx, |panel, cx| {
+                panel.set_main_out_labels(labels, window, cx);
+            });
+        }
         let mut live = control_room_from_snapshot(snap);
         if let Some((held, at)) = self.control_room_held.clone() {
             if at.elapsed() < HOLD_LOCAL_EDIT && !live.same_controls(&held) {
@@ -746,7 +758,7 @@ impl Render for MixerApp {
         }
         let viewport = window.viewport_size();
         let scale = window_scale(viewport, MIXER_DESIGN_WIDTH, MIXER_DESIGN_HEIGHT);
-        let strip_scale = self.strip_scale(viewport, scale, cx);
+        let strip_scale = self.cached_strip_scale(viewport, scale, cx);
         window.set_rem_size(px(BASE_REM_PX * scale));
         for row in &self.strips {
             row.strip
@@ -871,6 +883,36 @@ impl MixerApp {
                     .overflow_hidden()
                     .children(self.row_strips(row)),
             )
+    }
+
+    fn cached_strip_scale(
+        &mut self,
+        viewport: gpui_kit::Size<Pixels>,
+        scale: f32,
+        cx: &App,
+    ) -> f32 {
+        let viewport_key = (f32::from(viewport.width), f32::from(viewport.height));
+        let layout: Vec<_> = self
+            .strips
+            .iter()
+            .map(|item| item.strip.read(cx).layout_key(cx))
+            .collect();
+        if let Some(cache) = &self.strip_scale_cache {
+            if cache.viewport == viewport_key
+                && (cache.window_scale - scale).abs() <= f32::EPSILON
+                && cache.layout == layout
+            {
+                return cache.strip_scale;
+            }
+        }
+        let strip_scale = self.strip_scale(viewport, scale, cx);
+        self.strip_scale_cache = Some(StripScaleCache {
+            viewport: viewport_key,
+            window_scale: scale,
+            layout,
+            strip_scale,
+        });
+        strip_scale
     }
 
     fn strip_scale(&self, viewport: gpui_kit::Size<Pixels>, scale: f32, cx: &App) -> f32 {

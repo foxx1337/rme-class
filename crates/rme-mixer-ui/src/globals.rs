@@ -239,12 +239,19 @@ impl GlobalsPanel {
         });
     }
 
+    pub fn main_out_labels(&self, cx: &App) -> Vec<String> {
+        self.control_room.read(cx).main_out_labels()
+    }
+
     pub fn set_main_out_labels(
         &mut self,
         labels: Vec<String>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.main_out_labels(cx) == labels {
+            return;
+        }
         self.control_room.update(cx, |panel, cx| {
             panel.set_main_out_labels(labels, window, cx);
         });

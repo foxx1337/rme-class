@@ -14,7 +14,7 @@ use crate::db::VolumeScale;
 use crate::dynamics::DynamicsPanel;
 use crate::eq::EqPanel;
 use crate::fader::TRACK_HIT_WIDTH;
-use crate::live::StripLive;
+use crate::live::{DynamicsValues, EqValues, SettingsValues, StripLive};
 use crate::meter::{LevelMeter, MeterPair};
 use crate::pair::{stereo_pair_name, VolumePair, VolumePairEvent, FADER_HEIGHT};
 use crate::scale::{scaled, scaled_px, BUTTON_SM, GAP_1, GAP_2, INPUT_SM, TEXT_SM, TEXT_XS};
@@ -183,10 +183,15 @@ pub enum ChannelStripEvent {
 
 /// Per-strip chrome: mute, solo, selection, and pop-out panels.
 struct StripChrome {
-    settings: Entity<SettingsPanel>,
+    id: SharedString,
+    settings: Option<Entity<SettingsPanel>>,
     eq: Option<Entity<EqPanel>>,
     dynamics: Option<Entity<DynamicsPanel>>,
     pan: Option<Entity<BalanceControl>>,
+    settings_values: SettingsValues,
+    eq_values: EqValues,
+    dynamics_values: DynamicsValues,
+    submix_stereo: bool,
     mute: bool,
     solo: bool,
     selected: bool,
@@ -194,34 +199,46 @@ struct StripChrome {
 }
 
 impl StripChrome {
-    fn new(
-        id: &str,
-        category: StripCategory,
-        pair: Entity<VolumePair>,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> Self {
-        let settings =
-            cx.new(|cx| SettingsPanel::new(format!("{id}-settings"), category, pair, window, cx));
-        let eq = category
-            .has_eq_dyn()
-            .then(|| cx.new(|cx| EqPanel::new(format!("{id}-eq"), category, window, cx)));
-        let dynamics = category
-            .has_eq_dyn()
-            .then(|| cx.new(|cx| DynamicsPanel::new(format!("{id}-dyn"), window, cx)));
+    fn new(id: &str, category: StripCategory, cx: &mut App) -> Self {
         let pan = category
             .is_output()
             .then(|| cx.new(|cx| BalanceControl::new(format!("{id}-pan"), 0, cx).label("Pan")));
         Self {
-            settings,
-            eq,
-            dynamics,
+            id: id.to_string().into(),
+            settings: None,
+            eq: None,
+            dynamics: None,
             pan,
+            settings_values: SettingsValues::default(),
+            eq_values: EqValues::default(),
+            dynamics_values: DynamicsValues::default(),
+            submix_stereo: true,
             mute: false,
             solo: false,
             selected: false,
             popout: None,
         }
+    }
+
+    fn settings_values(&self, cx: &App) -> SettingsValues {
+        self.settings
+            .as_ref()
+            .map(|panel| panel.read(cx).values())
+            .unwrap_or_else(|| self.settings_values.clone())
+    }
+
+    fn eq_values(&self, cx: &App) -> EqValues {
+        self.eq
+            .as_ref()
+            .map(|panel| panel.read(cx).values())
+            .unwrap_or_else(|| self.eq_values.clone())
+    }
+
+    fn dynamics_values(&self, cx: &App) -> DynamicsValues {
+        self.dynamics
+            .as_ref()
+            .map(|panel| panel.read(cx).values())
+            .unwrap_or_else(|| self.dynamics_values.clone())
     }
 }
 
@@ -269,10 +286,9 @@ impl ChannelStrip {
             )
             .chrome(false)
         });
-        let stereo_chrome =
-            StripChrome::new(&format!("{id}-stereo"), category, pair.clone(), window, cx);
-        let left = StripChrome::new(&format!("{id}-left"), category, pair.clone(), window, cx);
-        let right = StripChrome::new(&format!("{id}-right"), category, pair.clone(), window, cx);
+        let stereo_chrome = StripChrome::new(&format!("{id}-stereo"), category, cx);
+        let left = StripChrome::new(&format!("{id}-left"), category, cx);
+        let right = StripChrome::new(&format!("{id}-right"), category, cx);
         let mut subscriptions = vec![
             cx.observe(&pair, |this, _, cx| {
                 if !this.applying_scale {
@@ -284,25 +300,6 @@ impl ChannelStrip {
             }),
         ];
         for chrome in [&stereo_chrome, &left, &right] {
-            subscriptions.push(cx.observe(&chrome.settings, |this, _, cx| {
-                if !this.applying_scale {
-                    this.emit_edited(cx);
-                }
-            }));
-            if let Some(eq) = &chrome.eq {
-                subscriptions.push(cx.observe(eq, |this, _, cx| {
-                    if !this.applying_scale {
-                        this.emit_edited(cx);
-                    }
-                }));
-            }
-            if let Some(dynamics) = &chrome.dynamics {
-                subscriptions.push(cx.observe(dynamics, |this, _, cx| {
-                    if !this.applying_scale {
-                        this.emit_edited(cx);
-                    }
-                }));
-            }
             if let Some(pan) = &chrome.pan {
                 subscriptions.push(cx.observe(pan, |this, _, cx| {
                     if !this.applying_scale {
@@ -335,10 +332,14 @@ impl ChannelStrip {
     }
 
     pub fn set_submix_stereo(&mut self, stereo: bool, cx: &mut Context<Self>) {
-        for chrome in [&self.stereo, &self.left, &self.right] {
-            chrome
-                .settings
-                .update(cx, |panel, cx| panel.set_submix_stereo(stereo, cx));
+        for chrome in [&mut self.stereo, &mut self.left, &mut self.right] {
+            if chrome.submix_stereo == stereo {
+                continue;
+            }
+            chrome.submix_stereo = stereo;
+            if let Some(settings) = &chrome.settings {
+                settings.update(cx, |panel, cx| panel.set_submix_stereo(stereo, cx));
+            }
         }
     }
 
@@ -353,14 +354,20 @@ impl ChannelStrip {
         self.pair
             .update(cx, |pair, cx| pair.set_ui_scale(scale, cx));
         for chrome in [&self.stereo, &self.left, &self.right] {
-            chrome
-                .settings
-                .update(cx, |panel, cx| panel.set_ui_scale(scale, cx));
-            if let Some(eq) = &chrome.eq {
-                eq.update(cx, |panel, cx| panel.set_ui_scale(scale, cx));
+            if chrome.popout == Some(PopoutKind::Settings) {
+                if let Some(settings) = &chrome.settings {
+                    settings.update(cx, |panel, cx| panel.set_ui_scale(scale, cx));
+                }
             }
-            if let Some(dynamics) = &chrome.dynamics {
-                dynamics.update(cx, |panel, cx| panel.set_ui_scale(scale, cx));
+            if chrome.popout == Some(PopoutKind::Eq) {
+                if let Some(eq) = &chrome.eq {
+                    eq.update(cx, |panel, cx| panel.set_ui_scale(scale, cx));
+                }
+            }
+            if chrome.popout == Some(PopoutKind::Dynamics) {
+                if let Some(dynamics) = &chrome.dynamics {
+                    dynamics.update(cx, |panel, cx| panel.set_ui_scale(scale, cx));
+                }
             }
             if let Some(pan) = &chrome.pan {
                 pan.update(cx, |control, cx| control.set_ui_scale(scale, cx));
@@ -381,9 +388,22 @@ impl ChannelStrip {
         right: impl Into<SharedString>,
         cx: &mut Context<Self>,
     ) {
-        self.left_name = left.into();
-        self.right_name = right.into();
+        let left = left.into();
+        let right = right.into();
+        if self.left_name == left && self.right_name == right {
+            return;
+        }
+        self.left_name = left;
+        self.right_name = right;
         cx.notify();
+    }
+
+    /// Stereo flag and open pop-outs, used to cache the fitted strip scale.
+    pub fn layout_key(&self, cx: &App) -> (bool, [Option<PopoutKind>; 3]) {
+        (
+            self.pair.read(cx).volume().stereo,
+            [self.stereo.popout, self.left.popout, self.right.popout],
+        )
     }
 
     /// Width of this pair at `scale`, including split cards and an open pop-out.
@@ -414,7 +434,10 @@ impl ChannelStrip {
                 .pan
                 .as_ref()
                 .is_some_and(|pan| pan.read(cx).is_dragging())
-                || chrome.settings.read(cx).slider_dragging(cx)
+                || chrome
+                    .settings
+                    .as_ref()
+                    .is_some_and(|settings| settings.read(cx).slider_dragging(cx))
                 || chrome
                     .eq
                     .as_ref()
@@ -473,19 +496,21 @@ impl ChannelStrip {
         {
             live.pan_r = current.pan_r;
         }
-        self.stereo.settings.read(cx).keep_dragged(
-            &mut live.settings_stereo,
-            &current.settings_stereo,
-            cx,
-        );
-        self.left
-            .settings
-            .read(cx)
-            .keep_dragged(&mut live.settings_l, &current.settings_l, cx);
-        self.right
-            .settings
-            .read(cx)
-            .keep_dragged(&mut live.settings_r, &current.settings_r, cx);
+        if let Some(settings) = &self.stereo.settings {
+            settings
+                .read(cx)
+                .keep_dragged(&mut live.settings_stereo, &current.settings_stereo, cx);
+        }
+        if let Some(settings) = &self.left.settings {
+            settings
+                .read(cx)
+                .keep_dragged(&mut live.settings_l, &current.settings_l, cx);
+        }
+        if let Some(settings) = &self.right.settings {
+            settings
+                .read(cx)
+                .keep_dragged(&mut live.settings_r, &current.settings_r, cx);
+        }
         if let Some(eq) = &self.stereo.eq {
             eq.read(cx)
                 .keep_dragged(&mut live.eq_stereo, &current.eq_stereo, cx);
@@ -562,45 +587,15 @@ impl ChannelStrip {
                 .unwrap_or(0),
             peak_l,
             peak_r,
-            settings_stereo: self.stereo.settings.read(cx).values(),
-            settings_l: self.left.settings.read(cx).values(),
-            settings_r: self.right.settings.read(cx).values(),
-            eq_stereo: self
-                .stereo
-                .eq
-                .as_ref()
-                .map(|eq| eq.read(cx).values())
-                .unwrap_or_default(),
-            eq_l: self
-                .left
-                .eq
-                .as_ref()
-                .map(|eq| eq.read(cx).values())
-                .unwrap_or_default(),
-            eq_r: self
-                .right
-                .eq
-                .as_ref()
-                .map(|eq| eq.read(cx).values())
-                .unwrap_or_default(),
-            dynamics_stereo: self
-                .stereo
-                .dynamics
-                .as_ref()
-                .map(|panel| panel.read(cx).values())
-                .unwrap_or_default(),
-            dynamics_l: self
-                .left
-                .dynamics
-                .as_ref()
-                .map(|panel| panel.read(cx).values())
-                .unwrap_or_default(),
-            dynamics_r: self
-                .right
-                .dynamics
-                .as_ref()
-                .map(|panel| panel.read(cx).values())
-                .unwrap_or_default(),
+            settings_stereo: self.stereo.settings_values(cx),
+            settings_l: self.left.settings_values(cx),
+            settings_r: self.right.settings_values(cx),
+            eq_stereo: self.stereo.eq_values(cx),
+            eq_l: self.left.eq_values(cx),
+            eq_r: self.right.eq_values(cx),
+            dynamics_stereo: self.stereo.dynamics_values(cx),
+            dynamics_l: self.left.dynamics_values(cx),
+            dynamics_r: self.right.dynamics_values(cx),
         }
     }
 
@@ -631,15 +626,30 @@ impl ChannelStrip {
         if let Some(pan) = &self.right.pan {
             pan.update(cx, |control, cx| control.set_value(live.pan_r, cx));
         }
-        self.stereo.settings.update(cx, |panel, cx| {
-            panel.apply(live.settings_stereo.clone(), window, cx);
-        });
-        self.left.settings.update(cx, |panel, cx| {
-            panel.apply(live.settings_l.clone(), window, cx);
-        });
-        self.right.settings.update(cx, |panel, cx| {
-            panel.apply(live.settings_r.clone(), window, cx);
-        });
+        self.stereo.settings_values = live.settings_stereo.clone();
+        self.left.settings_values = live.settings_l.clone();
+        self.right.settings_values = live.settings_r.clone();
+        self.stereo.eq_values = live.eq_stereo.clone();
+        self.left.eq_values = live.eq_l.clone();
+        self.right.eq_values = live.eq_r.clone();
+        self.stereo.dynamics_values = live.dynamics_stereo.clone();
+        self.left.dynamics_values = live.dynamics_l.clone();
+        self.right.dynamics_values = live.dynamics_r.clone();
+        if let Some(settings) = &self.stereo.settings {
+            settings.update(cx, |panel, cx| {
+                panel.apply(live.settings_stereo.clone(), window, cx);
+            });
+        }
+        if let Some(settings) = &self.left.settings {
+            settings.update(cx, |panel, cx| {
+                panel.apply(live.settings_l.clone(), window, cx);
+            });
+        }
+        if let Some(settings) = &self.right.settings {
+            settings.update(cx, |panel, cx| {
+                panel.apply(live.settings_r.clone(), window, cx);
+            });
+        }
         if let Some(eq) = &self.stereo.eq {
             eq.update(cx, |panel, cx| {
                 panel.apply(live.eq_stereo.clone(), window, cx)
@@ -776,8 +786,8 @@ impl ChannelStrip {
                     .label("⚙")
                     .tooltip("Settings")
                     .selected(popout == Some(PopoutKind::Settings))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.toggle_popout(side, PopoutKind::Settings, cx);
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.toggle_popout(side, PopoutKind::Settings, window, cx);
                     })),
             )
             .when(category.has_eq_dyn(), |this| {
@@ -791,8 +801,8 @@ impl ChannelStrip {
                         .label("EQ")
                         .tooltip("Equalizer")
                         .selected(popout == Some(PopoutKind::Eq))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.toggle_popout(side, PopoutKind::Eq, cx);
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.toggle_popout(side, PopoutKind::Eq, window, cx);
                         })),
                 )
                 .child(
@@ -805,8 +815,8 @@ impl ChannelStrip {
                         .label("D")
                         .tooltip("Dynamics")
                         .selected(popout == Some(PopoutKind::Dynamics))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.toggle_popout(side, PopoutKind::Dynamics, cx);
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.toggle_popout(side, PopoutKind::Dynamics, window, cx);
                         })),
                 )
             });
@@ -1022,7 +1032,9 @@ impl ChannelStrip {
                     },
                 );
             if kind == PopoutKind::Settings {
-                body = body.child(settings);
+                if let Some(settings) = settings {
+                    body = body.child(settings);
+                }
             } else if kind == PopoutKind::Eq {
                 if let Some(eq) = eq {
                     body = body.child(eq);
@@ -1041,16 +1053,137 @@ impl ChannelStrip {
             .when_some(panel, |this, panel| this.child(panel))
     }
 
-    fn toggle_popout(&mut self, side: StripSide, kind: PopoutKind, cx: &mut Context<Self>) {
+    fn toggle_popout(
+        &mut self,
+        side: StripSide,
+        kind: PopoutKind,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let opening = self.chrome_mut(side).popout != Some(kind);
+        if opening {
+            self.ensure_popout(side, kind, window, cx);
+            self.refresh_open_popout(side, kind, window, cx);
+        }
         let chrome = self.chrome_mut(side);
-        chrome.popout = if chrome.popout == Some(kind) {
-            None
-        } else {
-            Some(kind)
-        };
+        chrome.popout = if opening { Some(kind) } else { None };
         cx.emit(ChannelStripEvent::Popout(chrome.popout));
         cx.emit(ChannelStripEvent::Edited);
         cx.notify();
+    }
+
+    fn ensure_popout(
+        &mut self,
+        side: StripSide,
+        kind: PopoutKind,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let category = self.category;
+        let pair = self.pair.clone();
+        let scale = self.ui_scale;
+        let chrome = self.chrome_mut(side);
+        match kind {
+            PopoutKind::Settings if chrome.settings.is_none() => {
+                let values = chrome.settings_values.clone();
+                let submix_stereo = chrome.submix_stereo;
+                let settings = cx.new(|cx| {
+                    SettingsPanel::new(
+                        format!("{}-settings", chrome.id),
+                        category,
+                        pair,
+                        window,
+                        cx,
+                    )
+                });
+                settings.update(cx, |panel, cx| {
+                    panel.set_ui_scale(scale, cx);
+                    panel.set_submix_stereo(submix_stereo, cx);
+                    panel.apply(values, window, cx);
+                });
+                self._subscriptions
+                    .push(cx.observe(&settings, |this, _, cx| {
+                        if !this.applying_scale {
+                            this.emit_edited(cx);
+                        }
+                    }));
+                self.chrome_mut(side).settings = Some(settings);
+            }
+            PopoutKind::Eq if category.has_eq_dyn() && chrome.eq.is_none() => {
+                let values = chrome.eq_values.clone();
+                let eq =
+                    cx.new(|cx| EqPanel::new(format!("{}-eq", chrome.id), category, window, cx));
+                eq.update(cx, |panel, cx| {
+                    panel.set_ui_scale(scale, cx);
+                    panel.apply(values, window, cx);
+                });
+                self._subscriptions.push(cx.observe(&eq, |this, _, cx| {
+                    if !this.applying_scale {
+                        this.emit_edited(cx);
+                    }
+                }));
+                self.chrome_mut(side).eq = Some(eq);
+            }
+            PopoutKind::Dynamics if category.has_eq_dyn() && chrome.dynamics.is_none() => {
+                let values = chrome.dynamics_values.clone();
+                let dynamics =
+                    cx.new(|cx| DynamicsPanel::new(format!("{}-dyn", chrome.id), window, cx));
+                dynamics.update(cx, |panel, cx| {
+                    panel.set_ui_scale(scale, cx);
+                    panel.apply(values, window, cx);
+                });
+                self._subscriptions
+                    .push(cx.observe(&dynamics, |this, _, cx| {
+                        if !this.applying_scale {
+                            this.emit_edited(cx);
+                        }
+                    }));
+                self.chrome_mut(side).dynamics = Some(dynamics);
+            }
+            _ => {}
+        }
+    }
+
+    fn refresh_open_popout(
+        &mut self,
+        side: StripSide,
+        kind: PopoutKind,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let scale = self.ui_scale;
+        let chrome = self.chrome_mut(side);
+        match kind {
+            PopoutKind::Settings => {
+                if let Some(settings) = chrome.settings.clone() {
+                    let values = chrome.settings_values.clone();
+                    let submix_stereo = chrome.submix_stereo;
+                    settings.update(cx, |panel, cx| {
+                        panel.set_ui_scale(scale, cx);
+                        panel.set_submix_stereo(submix_stereo, cx);
+                        panel.apply(values, window, cx);
+                    });
+                }
+            }
+            PopoutKind::Eq => {
+                if let Some(eq) = chrome.eq.clone() {
+                    let values = chrome.eq_values.clone();
+                    eq.update(cx, |panel, cx| {
+                        panel.set_ui_scale(scale, cx);
+                        panel.apply(values, window, cx);
+                    });
+                }
+            }
+            PopoutKind::Dynamics => {
+                if let Some(dynamics) = chrome.dynamics.clone() {
+                    let values = chrome.dynamics_values.clone();
+                    dynamics.update(cx, |panel, cx| {
+                        panel.set_ui_scale(scale, cx);
+                        panel.apply(values, window, cx);
+                    });
+                }
+            }
+        }
     }
 }
 

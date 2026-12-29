@@ -144,6 +144,10 @@ impl ControlRoomPanel {
         }
     }
 
+    pub fn main_out_labels(&self) -> Vec<String> {
+        self.main_out_labels.clone()
+    }
+
     pub fn set_main_out_labels(
         &mut self,
         labels: Vec<String>,
