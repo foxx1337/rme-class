@@ -17,3 +17,5 @@ cargo run -p rme-mixer-ui --bin ui-test
 ```
 
 `rme-class` with no arguments, or with `--mixer`, opens the mixer. `--list` lists matching MIDI ports. `--dump` prints a typed snapshot.
+
+![rme_class](./doc/rme-class.png)
