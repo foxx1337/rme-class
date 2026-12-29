@@ -5,7 +5,9 @@ use rme_ucxii::{
     SOURCES,
 };
 
-use crate::config::{MixerConfig, SavedRouting, SavedSend};
+use crate::config::{
+    MixerConfig, SavedRoomEq, SavedRoomEqBand, SavedRoomEqChannel, SavedRouting, SavedSend,
+};
 use crate::db::{VolumeScale, MIX_NEG_INF_DB};
 use crate::live::{DynamicsValues, EqValues, SettingsValues, StripLive};
 use crate::settings::clamp_crossfeed;
@@ -2257,25 +2259,133 @@ pub fn room_eq_output_labels(snap: Option<&UcxiiState>) -> Vec<String> {
 }
 
 pub fn room_eq_from_snapshot(snap: &UcxiiState) -> RoomEqLive {
+    room_eq_restore(snap, None).0
+}
+
+/// Dump fields win. A missing dump field keeps the saved value, or the default.
+pub fn room_eq_restore(snap: &UcxiiState, saved: Option<&SavedRoomEq>) -> (RoomEqLive, bool) {
+    let saved = saved.and_then(room_eq_from_saved);
     let mut live = RoomEqLive::default();
+    let mut missing = false;
     for out in 0..OUTPUTS {
+        let fallback = saved
+            .as_ref()
+            .map(|saved| saved.outputs[out].clone())
+            .unwrap_or_default();
+        let (channel, channel_missing) = room_eq_channel_restore(snap, out as u8, &fallback);
+        live.outputs[out] = channel;
+        missing |= channel_missing;
+    }
+    (live, missing)
+}
+
+pub fn saved_from_room_eq(live: &RoomEqLive) -> SavedRoomEq {
+    SavedRoomEq {
+        outputs: live
+            .outputs
+            .iter()
+            .map(|channel| SavedRoomEqChannel {
+                enabled: channel.enabled,
+                delay_s: channel.delay_s,
+                bands: channel
+                    .bands
+                    .iter()
+                    .map(|band| SavedRoomEqBand {
+                        kind: band.kind,
+                        gain_db: band.gain_db,
+                        freq: band.freq,
+                        q: band.q,
+                    })
+                    .collect(),
+            })
+            .collect(),
+    }
+}
+
+fn room_eq_from_saved(saved: &SavedRoomEq) -> Option<RoomEqLive> {
+    if saved.outputs.len() != OUTPUTS {
+        return None;
+    }
+    let mut live = RoomEqLive::default();
+    for (out, channel) in saved.outputs.iter().enumerate() {
+        if channel.bands.len() != 9 {
+            return None;
+        }
         live.outputs[out] = clamp_room_eq_channel(RoomEqChannelLive {
-            enabled: room_eq_bool(snap, out as u8, Control::RoomEq),
-            delay_s: room_eq_scaled(snap, out as u8, Control::RoomEqDelay),
-            bands: [
-                room_eq_band(snap, out as u8, 0),
-                room_eq_band(snap, out as u8, 1),
-                room_eq_band(snap, out as u8, 2),
-                room_eq_band(snap, out as u8, 3),
-                room_eq_band(snap, out as u8, 4),
-                room_eq_band(snap, out as u8, 5),
-                room_eq_band(snap, out as u8, 6),
-                room_eq_band(snap, out as u8, 7),
-                room_eq_band(snap, out as u8, 8),
-            ],
+            enabled: channel.enabled,
+            delay_s: channel.delay_s,
+            bands: std::array::from_fn(|band| RoomEqBandLive {
+                kind: channel.bands[band].kind,
+                gain_db: channel.bands[band].gain_db,
+                freq: channel.bands[band].freq,
+                q: channel.bands[band].q,
+            }),
         });
     }
-    live
+    Some(live)
+}
+
+fn room_eq_channel_restore(
+    snap: &UcxiiState,
+    out: u8,
+    fallback: &RoomEqChannelLive,
+) -> (RoomEqChannelLive, bool) {
+    let mut missing = false;
+    let enabled = room_eq_field(snap, out, Control::RoomEq, &mut missing)
+        .map(|raw| raw != 0)
+        .unwrap_or(fallback.enabled);
+    let delay_s = room_eq_field(snap, out, Control::RoomEqDelay, &mut missing)
+        .map(|raw| room_eq_scaled_raw(Control::RoomEqDelay, raw))
+        .unwrap_or(fallback.delay_s);
+    let bands = std::array::from_fn(|band| RoomEqBandLive {
+        kind: if room_eq_band_has_type(band) {
+            room_eq_field(snap, out, room_eq_band_type_ctl(band), &mut missing)
+                .unwrap_or(fallback.bands[band].kind)
+        } else {
+            0
+        },
+        gain_db: room_eq_field(snap, out, room_eq_band_gain_ctl(band), &mut missing)
+            .map(|raw| room_eq_scaled_raw(room_eq_band_gain_ctl(band), raw))
+            .unwrap_or(fallback.bands[band].gain_db),
+        freq: room_eq_field(snap, out, room_eq_band_freq_ctl(band), &mut missing)
+            .unwrap_or(fallback.bands[band].freq),
+        q: room_eq_field(snap, out, room_eq_band_q_ctl(band), &mut missing)
+            .map(|raw| room_eq_scaled_raw(room_eq_band_q_ctl(band), raw))
+            .unwrap_or(fallback.bands[band].q),
+    });
+    (
+        clamp_room_eq_channel(RoomEqChannelLive {
+            enabled,
+            delay_s,
+            bands,
+        }),
+        missing,
+    )
+}
+
+fn room_eq_field(snap: &UcxiiState, out: u8, ctl: Control, missing: &mut bool) -> Option<i16> {
+    let Ok(write) = rme_ucxii::ctl_to_reg(ctl, Target::Output(out)) else {
+        *missing = true;
+        return None;
+    };
+    let read = rme_ucxii::roomeq_read_reg(write).unwrap_or(write);
+    let value = snap
+        .registers
+        .get(&read)
+        .copied()
+        .or_else(|| snap.registers.get(&write).copied());
+    if value.is_none() {
+        *missing = true;
+    }
+    value
+}
+
+fn room_eq_scaled_raw(ctl: Control, raw: i16) -> f32 {
+    if let Some(scale) = rme_ucxii::scale_for(ctl) {
+        rme_ucxii::from_fixed(raw, scale)
+    } else {
+        raw as f32
+    }
 }
 
 pub fn clamp_room_eq_channel(mut live: RoomEqChannelLive) -> RoomEqChannelLive {
@@ -2354,19 +2464,6 @@ fn writes_for_room_eq_band(
             target,
             value: Value::Float(after.q),
         });
-    }
-}
-
-fn room_eq_band(snap: &UcxiiState, out: u8, band: usize) -> RoomEqBandLive {
-    RoomEqBandLive {
-        kind: if room_eq_band_has_type(band) {
-            room_eq_i16(snap, out, room_eq_band_type_ctl(band))
-        } else {
-            0
-        },
-        gain_db: room_eq_scaled(snap, out, room_eq_band_gain_ctl(band)),
-        freq: room_eq_i16(snap, out, room_eq_band_freq_ctl(band)),
-        q: room_eq_scaled(snap, out, room_eq_band_q_ctl(band)),
     }
 }
 
@@ -2458,35 +2555,6 @@ fn is_room_eq(ctl: Control) -> bool {
     )
 }
 
-fn room_eq_raw(snap: &UcxiiState, out: u8, ctl: Control) -> i16 {
-    let Ok(write) = rme_ucxii::ctl_to_reg(ctl, Target::Output(out)) else {
-        return 0;
-    };
-    let read = rme_ucxii::roomeq_read_reg(write).unwrap_or(write);
-    snap.registers
-        .get(&read)
-        .copied()
-        .or_else(|| snap.registers.get(&write).copied())
-        .unwrap_or(0)
-}
-
-fn room_eq_bool(snap: &UcxiiState, out: u8, ctl: Control) -> bool {
-    room_eq_raw(snap, out, ctl) != 0
-}
-
-fn room_eq_i16(snap: &UcxiiState, out: u8, ctl: Control) -> i16 {
-    room_eq_raw(snap, out, ctl)
-}
-
-fn room_eq_scaled(snap: &UcxiiState, out: u8, ctl: Control) -> f32 {
-    let raw = room_eq_raw(snap, out, ctl);
-    if let Some(scale) = rme_ucxii::scale_for(ctl) {
-        rme_ucxii::from_fixed(raw, scale)
-    } else {
-        raw as f32
-    }
-}
-
 fn push_global_bool(writes: &mut Vec<WriteOp>, ctl: Control, before: bool, after: bool) {
     if before != after {
         writes.push(WriteOp::Set {
@@ -2558,10 +2626,10 @@ mod tests {
         apply_mix_writes_locally, apply_saved_routing, apply_write, apply_writes_locally,
         capture_routing, clock_hardware_from_snapshot, coalesce_writes, control_room_from_snapshot,
         live_from_snapshot, main_out_index, main_out_labels, main_out_value, record_mix_writes,
-        reverb_echo_from_snapshot, room_eq_from_snapshot, submix_labels, submix_output_index,
-        submix_slot_for_output, writes_for_clock_hardware, writes_for_control_room,
-        writes_for_edit, writes_for_reverb_echo, writes_for_room_eq, ClockHardwareLive,
-        ControlRoomLive, ReverbEchoLive, RoomEqLive, RowKind, WriteOp,
+        reverb_echo_from_snapshot, room_eq_from_snapshot, room_eq_restore, saved_from_room_eq,
+        submix_labels, submix_output_index, submix_slot_for_output, writes_for_clock_hardware,
+        writes_for_control_room, writes_for_edit, writes_for_reverb_echo, writes_for_room_eq,
+        ClockHardwareLive, ControlRoomLive, ReverbEchoLive, RoomEqLive, RowKind, WriteOp,
     };
     use crate::config::{MixerConfig, SavedRouting, SavedSend};
     use rme_ucxii::map::mix_level_reg;
@@ -3794,5 +3862,30 @@ mod tests {
         assert!((painted.outputs[2].bands[0].gain_db + 3.0).abs() < 1e-5);
         assert_eq!(writes.len(), 2);
         let _ = RoomEqLive::default();
+    }
+
+    #[test]
+    fn room_eq_missing_dump_keeps_saved_values() {
+        let snap = UcxiiState::new();
+        let mut saved_live = RoomEqLive::default();
+        saved_live.outputs[2].enabled = true;
+        saved_live.outputs[2].bands[0].gain_db = -3.0;
+        saved_live.outputs[2].bands[0].freq = 80;
+        let saved = saved_from_room_eq(&saved_live);
+        let (live, missing) = room_eq_restore(&snap, Some(&saved));
+        assert!(missing);
+        assert!(live.outputs[2].enabled);
+        assert!((live.outputs[2].bands[0].gain_db + 3.0).abs() < 1e-5);
+        assert_eq!(live.outputs[2].bands[0].freq, 80);
+
+        let mut dumped = UcxiiState::new();
+        let read = rme_ucxii::ROOMEQ_READ_BASE + (2 << 5);
+        dumped.registers.insert(read + 1, 0);
+        dumped.registers.insert(read + 3, 15);
+        dumped.registers.insert(read + 4, 200);
+        let (from_dump, _) = room_eq_restore(&dumped, Some(&saved));
+        assert!(!from_dump.outputs[2].enabled);
+        assert!((from_dump.outputs[2].bands[0].gain_db - 1.5).abs() < 1e-5);
+        assert_eq!(from_dump.outputs[2].bands[0].freq, 200);
     }
 }

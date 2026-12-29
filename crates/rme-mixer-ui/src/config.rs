@@ -63,6 +63,30 @@ pub struct MixerConfig {
     /// Right-hand section open flags. Missing keys stay open.
     #[serde(default)]
     pub right_panel: RightPanelSections,
+    /// Room EQ kept locally when a refresh dump omits a field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub room_eq: Option<SavedRoomEq>,
+}
+
+/// Room EQ values saved beside the other `ui.toml` keys.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct SavedRoomEq {
+    pub outputs: Vec<SavedRoomEqChannel>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct SavedRoomEqChannel {
+    pub enabled: bool,
+    pub delay_s: f32,
+    pub bands: Vec<SavedRoomEqBand>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct SavedRoomEqBand {
+    pub kind: i16,
+    pub gain_db: f32,
+    pub freq: i16,
+    pub q: f32,
 }
 
 /// Which right-hand mixer sections are open.
@@ -210,6 +234,7 @@ impl Default for MixerConfig {
             midi_name: None,
             midi_hw_name: None,
             right_panel: RightPanelSections::default(),
+            room_eq: None,
         }
     }
 }
@@ -314,7 +339,10 @@ pub fn save_to(path: &Path, config: &MixerConfig) -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{load_from, save_to, MixerConfig, RightPanelSections, SavedRouting, SavedSend};
+    use super::{
+        load_from, save_to, MixerConfig, RightPanelSections, SavedRoomEq, SavedRoomEqBand,
+        SavedRoomEqChannel, SavedRouting, SavedSend,
+    };
 
     #[test]
     fn roundtrip_ui_toml() {
@@ -534,6 +562,37 @@ mod tests {
             RightPanelSections::from_open_indices(&loaded.right_panel.open_indices()),
             loaded.right_panel
         );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn room_eq_roundtrip() {
+        let dir =
+            std::env::temp_dir().join(format!("rme-mixer-config-room-eq-{}", std::process::id()));
+        let path = dir.join("ui.toml");
+        let mut config = MixerConfig::default();
+        config.room_eq = Some(SavedRoomEq {
+            outputs: (0..20)
+                .map(|out| SavedRoomEqChannel {
+                    enabled: out == 2,
+                    delay_s: if out == 2 { 0.012 } else { 0.0 },
+                    bands: (0..9)
+                        .map(|band| SavedRoomEqBand {
+                            kind: 0,
+                            gain_db: if out == 2 && band == 0 { -3.0 } else { 0.0 },
+                            freq: if out == 2 && band == 0 { 80 } else { 1000 },
+                            q: 0.7,
+                        })
+                        .collect(),
+                })
+                .collect(),
+        });
+        save_to(&path, &config).unwrap();
+        let loaded = load_from(&path).unwrap();
+        let saved = loaded.room_eq.expect("saved room eq");
+        assert!(saved.outputs[2].enabled);
+        assert_eq!(saved.outputs[2].bands[0].freq, 80);
+        assert!((saved.outputs[2].bands[0].gain_db + 3.0).abs() < 1e-5);
         let _ = std::fs::remove_dir_all(dir);
     }
 }

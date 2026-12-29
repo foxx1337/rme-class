@@ -12,7 +12,8 @@ use rme_ucxii::{DeviceId, MeterDemand, UcxiiState};
 use crate::bind::{
     apply_writes_locally, capture_routing, category_for, clock_hardware_from_snapshot,
     control_room_from_snapshot, live_from_snapshot, main_out_labels, pair_names, record_mix_writes,
-    reverb_echo_from_snapshot, room_eq_from_snapshot, room_eq_output_labels, submix_labels,
+    reverb_echo_from_snapshot, room_eq_from_snapshot, room_eq_output_labels, room_eq_restore,
+    saved_from_room_eq, submix_labels,
     submix_output_index, submix_slot_for_output, writes_for_clock_hardware,
     writes_for_control_room, writes_for_edit, writes_for_reverb_echo, writes_for_room_eq,
     ClockHardwareLive, ControlRoomLive, ReverbEchoLive, RoomEqLive, RowKind, WriteOp,
@@ -67,6 +68,7 @@ pub struct MixerApp {
     control_room_held: Option<(ControlRoomLive, Instant)>,
     room_eq_live: RoomEqLive,
     room_eq_held: Option<(RoomEqLive, Instant)>,
+    room_eq_restore_pending: bool,
     applying: bool,
     pending_apply: bool,
     persist_dirty: bool,
@@ -188,6 +190,7 @@ impl MixerApp {
             control_room_held: None,
             room_eq_live: RoomEqLive::default(),
             room_eq_held: None,
+            room_eq_restore_pending: true,
             applying: false,
             pending_apply: false,
             persist_dirty: false,
@@ -217,6 +220,7 @@ impl MixerApp {
                 }
                 HostEvent::Opened(id) => {
                     self.opened = Some(id.clone());
+                    self.room_eq_restore_pending = true;
                     if !self.config.has_saved_midi() || saved_port_matches(&self.config, &id) {
                         self.config
                             .remember_midi_port(id.serial.as_deref(), &id.name, &id.hw_name);
@@ -503,6 +507,8 @@ impl MixerApp {
                     writes.extend(writes_for_room_eq(&self.room_eq_live, &room_eq));
                     self.room_eq_held = Some((room_eq.clone(), Instant::now()));
                     self.room_eq_live = room_eq;
+                    self.config.room_eq = Some(saved_from_room_eq(&self.room_eq_live));
+                    self.persist_dirty = true;
                 }
                 if let Some(snap) = self.snapshot.as_mut() {
                     apply_writes_locally(snap, &writes);
@@ -604,7 +610,7 @@ impl MixerApp {
         self.globals.update(cx, |panel, cx| {
             panel.set_room_eq_labels(labels, window, cx);
         });
-        let mut live = room_eq_from_snapshot(snap);
+        let (mut live, missing) = room_eq_restore(snap, self.config.room_eq.as_ref());
         if let Some((held, at)) = self.room_eq_held.clone() {
             if at.elapsed() < HOLD_LOCAL_EDIT && !live.same_controls(&held) {
                 live = held;
@@ -613,6 +619,24 @@ impl MixerApp {
             }
         }
         self.globals.read(cx).keep_dragged_room_eq(&mut live, cx);
+        if missing && self.room_eq_restore_pending && self.config.room_eq.is_some() {
+            let dumped = room_eq_from_snapshot(snap);
+            let writes = writes_for_room_eq(&dumped, &live);
+            if !writes.is_empty() {
+                if let Some(snap) = self.snapshot.as_mut() {
+                    apply_writes_locally(snap, &writes);
+                }
+                self.host.send_writes(writes);
+            }
+            self.room_eq_restore_pending = false;
+        } else if !missing {
+            self.room_eq_restore_pending = false;
+            let saved = saved_from_room_eq(&live);
+            if self.config.room_eq.as_ref() != Some(&saved) {
+                self.config.room_eq = Some(saved);
+                self.persist_dirty = true;
+            }
+        }
         if live != self.room_eq_live {
             self.globals.update(cx, |panel, cx| {
                 panel.apply_room_eq(&live, window, cx);

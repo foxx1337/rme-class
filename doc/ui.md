@@ -80,6 +80,8 @@ boxes are 60 px wide. Wheel over a slider still updates the box while it
 has focus. Dump registers are read from `0x35D0`; writes go to `0x3400`.
 A local write updates both registers. Until the card echo, or 500 ms, a
 disagreeing dump of the read register does not restore the previous value.
+After refresh, dump fields are the source of truth. A Room EQ field the
+card does not return is kept in `ui.toml` and restored on the next start.
 
 Input and playback faders write mix sends to
 the selected Submix. Mix writes update the local mix model immediately.

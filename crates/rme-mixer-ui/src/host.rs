@@ -299,6 +299,9 @@ fn connect(
     match open_with_options(id, opts) {
         Ok(session) => {
             let _ = session.set_meter_demand(*demand);
+            // Room EQ often arrives after the first dump settle. Wait for the
+            // read base when the card sends it; a timeout still opens the mixer.
+            let _ = session.wait_for_registers(&[rme_ucxii::ROOMEQ_READ_BASE]);
             Ok(session)
         }
         Err(err) => Err(format!("{err}")),
