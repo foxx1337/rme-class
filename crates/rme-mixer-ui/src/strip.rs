@@ -38,7 +38,7 @@ const POPOUT_GAP: f32 = 8.0;
 const SETTINGS_POPOUT_WIDTH: f32 = 180.0;
 const DYNAMICS_POPOUT_WIDTH: f32 = 300.0;
 const EQ_POPOUT_WIDTH: f32 = 360.0;
-const ROOM_EQ_POPOUT_WIDTH: f32 = 360.0;
+const ROOM_EQ_POPOUT_WIDTH: f32 = 620.0;
 
 /// UCX II strip category. Flags follow `rme-ucxii` channel tables.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -516,7 +516,7 @@ impl ChannelStrip {
                 || chrome
                     .room_eq
                     .as_ref()
-                    .is_some_and(|panel| panel.read(cx).slider_dragging())
+                    .is_some_and(|panel| panel.read(cx).slider_dragging(cx))
             {
                 return true;
             }
@@ -631,13 +631,13 @@ impl ChannelStrip {
         cx: &App,
     ) {
         if let Some(panel) = &self.stereo.room_eq {
-            panel.read(cx).keep_dragged(stereo, current_stereo);
+            panel.read(cx).keep_dragged(stereo, current_stereo, cx);
         }
         if let Some(panel) = &self.left.room_eq {
-            panel.read(cx).keep_dragged(left, current_left);
+            panel.read(cx).keep_dragged(left, current_left, cx);
         }
         if let Some(panel) = &self.right.room_eq {
-            panel.read(cx).keep_dragged(right, current_right);
+            panel.read(cx).keep_dragged(right, current_right, cx);
         }
     }
 
@@ -1164,7 +1164,8 @@ impl ChannelStrip {
                 .bg(theme.background)
                 .min_w(scaled(popout_width(kind), scale))
                 .h(scaled_px(STRIP_HEIGHT, scale))
-                .overflow_y_scroll()
+                .when(kind == PopoutKind::RoomEq, |this| this.overflow_hidden())
+                .when(kind != PopoutKind::RoomEq, |this| this.overflow_y_scroll())
                 .when(
                     kind != PopoutKind::Eq
                         && kind != PopoutKind::Dynamics

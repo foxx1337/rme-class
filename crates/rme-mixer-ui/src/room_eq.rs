@@ -2,9 +2,10 @@
 
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::select::{SearchableVec, Select, SelectEvent, SelectState};
+use gpui_kit::component::select::{SearchableVec, Select, SelectEvent, SelectItem, SelectState};
 use gpui_kit::component::slider::{Slider, SliderEvent, SliderState, SliderValue};
 use gpui_kit::component::{ActiveTheme, IndexPath, Sizable as _};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::bind::{
@@ -12,16 +13,20 @@ use crate::bind::{
     RoomEqChannelLive, ROOMEQ_BAND1_TYPES, ROOMEQ_BAND89_TYPES, ROOMEQ_DELAY_MAX_MS,
     ROOMEQ_DELAY_STEP_MS,
 };
+use crate::db::VolumeScale;
+use crate::fader::{VolumeFader, VolumeFaderEvent};
 use crate::scale::scaled_px;
 
-const BOX_WIDTH: Pixels = px(60.);
-const SLIDER_WIDTH: Pixels = px(120.);
+const BOX_WIDTH: Pixels = px(52.);
+const DELAY_SLIDER_WIDTH: Pixels = px(220.);
+const DELAY_BOX_WIDTH: Pixels = px(60.);
 const BOX_GAP: Pixels = px(6.);
-const DROPDOWN_WIDTH: Pixels = px(148.);
-const LABEL_WIDTH: Pixels = px(52.);
+const TYPE_MENU_WIDTH: Pixels = px(120.);
+const TYPE_WIDTH: Pixels = px(44.);
+const LABEL_WIDTH: Pixels = px(36.);
+const BAND_WIDTH: Pixels = px(60.);
 const PLOT_HEIGHT: Pixels = px(72.);
-const PARAMS_PER_BAND: usize = 3;
-const DELAY_INDEX: usize = 27;
+const GAIN_FADER_HEIGHT: Pixels = px(56.);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum FilterType {
@@ -84,12 +89,6 @@ struct ParamSpec {
     decimals: usize,
 }
 
-const GAIN: ParamSpec = ParamSpec {
-    min: -20.0,
-    max: 20.0,
-    step: 0.1,
-    decimals: 1,
-};
 const FREQ: ParamSpec = ParamSpec {
     min: 20.0,
     max: 20000.0,
@@ -109,7 +108,36 @@ const DELAY: ParamSpec = ParamSpec {
     decimals: 2,
 };
 
-struct ParamControl {
+#[derive(Clone)]
+struct TypeChoice {
+    index: usize,
+    name: &'static str,
+    short: &'static str,
+}
+
+impl SelectItem for TypeChoice {
+    type Value = usize;
+
+    fn title(&self) -> SharedString {
+        self.name.into()
+    }
+
+    fn display_title(&self) -> Option<AnyElement> {
+        Some(div().child(self.short).into_any_element())
+    }
+
+    fn value(&self) -> &Self::Value {
+        &self.index
+    }
+}
+
+struct BoxControl {
+    spec: ParamSpec,
+    value: f32,
+    input: Entity<InputState>,
+}
+
+struct DelayControl {
     spec: ParamSpec,
     value: f32,
     slider: Entity<SliderState>,
@@ -126,11 +154,13 @@ pub enum RoomEqEvent {
 pub struct RoomEqPanel {
     id: SharedString,
     live: RoomEqChannelLive,
-    band1_type: Entity<SelectState<SearchableVec<&'static str>>>,
-    band8_type: Entity<SelectState<SearchableVec<&'static str>>>,
-    band9_type: Entity<SelectState<SearchableVec<&'static str>>>,
-    delay: ParamControl,
-    bands: [ParamControl; 27],
+    band1_type: Entity<SelectState<SearchableVec<TypeChoice>>>,
+    band8_type: Entity<SelectState<SearchableVec<TypeChoice>>>,
+    band9_type: Entity<SelectState<SearchableVec<TypeChoice>>>,
+    gains: [Entity<VolumeFader>; 9],
+    freqs: [BoxControl; 9],
+    qs: [BoxControl; 9],
+    delay: DelayControl,
     applying: bool,
     ui_scale: f32,
     _subscriptions: Vec<Subscription>,
@@ -140,37 +170,63 @@ impl EventEmitter<RoomEqEvent> for RoomEqPanel {}
 
 impl RoomEqPanel {
     pub fn new(id: impl Into<SharedString>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let id = id.into();
         let live = RoomEqChannelLive::default();
-        let band1_type = select_static(ROOMEQ_BAND1_TYPES, window, cx);
-        let band8_type = select_static(ROOMEQ_BAND89_TYPES, window, cx);
-        let band9_type = select_static(ROOMEQ_BAND89_TYPES, window, cx);
-        let delay = make_param(DELAY, window, cx);
-        let bands = std::array::from_fn(|index| {
-            let spec = match index % PARAMS_PER_BAND {
-                0 => GAIN,
-                1 => FREQ,
-                _ => Q,
-            };
-            make_param(spec, window, cx)
+        let band1_type = select_types(ROOMEQ_BAND1_TYPES, window, cx);
+        let band8_type = select_types(ROOMEQ_BAND89_TYPES, window, cx);
+        let band9_type = select_types(ROOMEQ_BAND89_TYPES, window, cx);
+        let gains = std::array::from_fn(|band| {
+            cx.new(|cx| {
+                VolumeFader::new(format!("{id}-g{}", band + 1), "", 0.0, window, cx)
+                    .scale(gain_scale())
+                    .height(GAIN_FADER_HEIGHT)
+                    .input_width(BOX_WIDTH)
+                    .box_below()
+                    .marks(&[0.0])
+                    .disabled(true)
+            })
         });
+        let freqs = std::array::from_fn(|_| make_box(FREQ, window, cx));
+        let qs = std::array::from_fn(|_| make_box(Q, window, cx));
+        let delay = make_delay(window, cx);
 
-        let mut subscriptions = Vec::new();
-        subscribe_type(cx, &band1_type, 0, ROOMEQ_BAND1_TYPES, &mut subscriptions);
-        subscribe_type(cx, &band8_type, 7, ROOMEQ_BAND89_TYPES, &mut subscriptions);
-        subscribe_type(cx, &band9_type, 8, ROOMEQ_BAND89_TYPES, &mut subscriptions);
-        subscribe_param(&delay, DELAY_INDEX, window, cx, &mut subscriptions);
-        for index in 0..27 {
-            subscribe_param(&bands[index], index, window, cx, &mut subscriptions);
+        let mut subscriptions: Vec<Subscription> = gains
+            .iter()
+            .enumerate()
+            .map(|(band, gain)| {
+                cx.subscribe(gain, move |this, _, event: &VolumeFaderEvent, cx| {
+                    if !this.live.enabled {
+                        return;
+                    }
+                    let (VolumeFaderEvent::Change(db) | VolumeFaderEvent::Release(db)) = event;
+                    this.live.bands[band].gain_db = *db;
+                    this.live = clamp_room_eq_channel(this.live.clone());
+                    if !this.applying {
+                        cx.emit(RoomEqEvent::Edited);
+                    }
+                    cx.notify();
+                })
+            })
+            .collect();
+        subscribe_type(cx, &band1_type, 0, &mut subscriptions);
+        subscribe_type(cx, &band8_type, 7, &mut subscriptions);
+        subscribe_type(cx, &band9_type, 8, &mut subscriptions);
+        subscribe_delay(&delay, window, cx, &mut subscriptions);
+        for band in 0..9 {
+            subscribe_box(&freqs[band], band, true, window, cx, &mut subscriptions);
+            subscribe_box(&qs[band], band, false, window, cx, &mut subscriptions);
         }
 
         let mut panel = Self {
-            id: id.into(),
+            id,
             live,
             band1_type,
             band8_type,
             band9_type,
+            gains,
+            freqs,
+            qs,
             delay,
-            bands,
             applying: false,
             ui_scale: 1.0,
             _subscriptions: subscriptions,
@@ -186,27 +242,29 @@ impl RoomEqPanel {
     pub fn set_ui_scale(&mut self, scale: f32, cx: &mut Context<Self>) {
         if (self.ui_scale - scale).abs() > f32::EPSILON {
             self.ui_scale = scale;
+            for gain in &self.gains {
+                gain.update(cx, |fader, cx| fader.set_ui_scale(scale, cx));
+            }
             cx.notify();
         }
     }
 
-    pub fn slider_dragging(&self) -> bool {
-        self.delay.dragging || self.bands.iter().any(|param| param.dragging)
+    pub fn slider_dragging(&self, cx: &App) -> bool {
+        self.delay.dragging || self.gains.iter().any(|gain| gain.read(cx).is_dragging())
     }
 
-    pub fn keep_dragged(&self, live: &mut RoomEqChannelLive, current: &RoomEqChannelLive) {
+    pub fn keep_dragged(
+        &self,
+        live: &mut RoomEqChannelLive,
+        current: &RoomEqChannelLive,
+        cx: &App,
+    ) {
         if self.delay.dragging {
             live.delay_s = current.delay_s;
         }
         for band in 0..9 {
-            if self.bands[band * 3].dragging {
+            if self.gains[band].read(cx).is_dragging() {
                 live.bands[band].gain_db = current.bands[band].gain_db;
-            }
-            if self.bands[band * 3 + 1].dragging {
-                live.bands[band].freq = current.bands[band].freq;
-            }
-            if self.bands[band * 3 + 2].dragging {
-                live.bands[band].q = current.bands[band].q;
             }
         }
     }
@@ -224,66 +282,71 @@ impl RoomEqPanel {
         set_type(&self.band1_type, channel.bands[0].kind, window, cx);
         set_type(&self.band8_type, channel.bands[7].kind, window, cx);
         set_type(&self.band9_type, channel.bands[8].kind, window, cx);
-        self.set_param(
-            DELAY_INDEX,
-            room_eq_delay_ms(channel.delay_s),
-            window,
-            cx,
-            false,
-        );
         for band in 0..9 {
-            self.set_param(band * 3, channel.bands[band].gain_db, window, cx, false);
-            self.set_param(
-                band * 3 + 1,
-                channel.bands[band].freq as f32,
-                window,
-                cx,
-                false,
-            );
-            self.set_param(band * 3 + 2, channel.bands[band].q, window, cx, false);
+            self.gains[band].update(cx, |fader, cx| {
+                fader.set_disabled(!channel.enabled, cx);
+                fader.set_value_db(channel.bands[band].gain_db, window, cx);
+            });
+            self.freqs[band].value = f32::from(channel.bands[band].freq);
+            write_box(&self.freqs[band], window, cx);
+            self.qs[band].value = channel.bands[band].q;
+            write_box(&self.qs[band], window, cx);
         }
+        self.set_delay(room_eq_delay_ms(channel.delay_s), window, cx, false);
     }
 
-    fn on_slider(
+    fn on_delay_slider(
         &mut self,
-        index: usize,
         event: &SliderEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if index != DELAY_INDEX && !self.live.enabled {
-            return;
-        }
         match event {
             SliderEvent::Change(value) => {
-                self.param_mut(index).dragging = true;
-                self.set_param(index, slider_f32(*value), window, cx, true);
+                self.delay.dragging = true;
+                self.set_delay(slider_f32(*value), window, cx, true);
             }
             SliderEvent::Release(value) => {
-                self.param_mut(index).dragging = false;
-                self.set_param(index, slider_f32(*value), window, cx, true);
+                self.delay.dragging = false;
+                self.set_delay(slider_f32(*value), window, cx, true);
             }
         }
     }
 
-    fn on_input(
+    fn on_delay_input(&mut self, event: &InputEvent, window: &mut Window, cx: &mut Context<Self>) {
+        match event {
+            InputEvent::Change | InputEvent::PressEnter { .. } | InputEvent::Blur => {
+                let text = self.delay.input.read(cx).value();
+                if let Some(value) = parse_param(self.delay.spec, text.as_ref()) {
+                    self.set_delay(value, window, cx, true);
+                }
+                if !matches!(event, InputEvent::Change) {
+                    write_delay_box(&self.delay, window, cx);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn on_box_input(
         &mut self,
-        index: usize,
+        band: usize,
+        freq: bool,
         event: &InputEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if index != DELAY_INDEX && !self.live.enabled {
+        if !self.live.enabled {
             return;
         }
         match event {
             InputEvent::Change | InputEvent::PressEnter { .. } | InputEvent::Blur => {
-                let text = self.param(index).input.read(cx).value();
-                if let Some(value) = parse_param(self.param(index).spec, text.as_ref()) {
-                    self.set_param(index, value, window, cx, true);
+                let text = self.box_control(band, freq).input.read(cx).value();
+                if let Some(value) = parse_param(self.box_control(band, freq).spec, text.as_ref()) {
+                    self.set_box(band, freq, value, window, cx, true);
                 }
                 if !matches!(event, InputEvent::Change) {
-                    self.write_param(index, window, cx);
+                    write_box(self.box_control(band, freq), window, cx);
                 }
             }
             _ => {}
@@ -292,12 +355,12 @@ impl RoomEqPanel {
 
     fn on_wheel(
         &mut self,
-        index: usize,
+        target: WheelTarget,
         event: &ScrollEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if index != DELAY_INDEX && !self.live.enabled {
+        if target != WheelTarget::Delay && !self.live.enabled {
             return;
         }
         let delta = event.delta.pixel_delta(px(20.));
@@ -305,47 +368,53 @@ impl RoomEqPanel {
         if axis == px(0.) {
             return;
         }
-        let spec = self.param(index).spec;
+        let spec = match target {
+            WheelTarget::Delay => self.delay.spec,
+            WheelTarget::Freq(band) => self.freqs[band].spec,
+            WheelTarget::Q(band) => self.qs[band].spec,
+        };
         let steps = if event.modifiers.shift { 10.0 } else { 1.0 };
         let signed = if axis > px(0.) { steps } else { -steps };
-        let next = self.param(index).value + signed * spec.step;
-        self.set_param(index, next, window, cx, true);
-        self.write_param(index, window, cx);
+        match target {
+            WheelTarget::Delay => {
+                let next = self.delay.value + signed * spec.step;
+                self.set_delay(next, window, cx, true);
+                write_delay_box(&self.delay, window, cx);
+            }
+            WheelTarget::Freq(band) => {
+                let next = self.freqs[band].value + signed * spec.step;
+                self.set_box(band, true, next, window, cx, true);
+                write_box(&self.freqs[band], window, cx);
+            }
+            WheelTarget::Q(band) => {
+                let next = self.qs[band].value + signed * spec.step;
+                self.set_box(band, false, next, window, cx, true);
+                write_box(&self.qs[band], window, cx);
+            }
+        }
         cx.stop_propagation();
     }
 
-    fn set_param(
-        &mut self,
-        index: usize,
-        value: f32,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-        emit: bool,
-    ) {
-        let spec = self.param(index).spec;
-        let value = clamp_param(spec, value);
-        {
-            let param = self.param_mut(index);
-            param.value = value;
-            param
-                .slider
-                .update(cx, |slider, cx| slider.set_value(value, window, cx));
-        }
-        self.store_param(index, value);
-        if index == DELAY_INDEX {
-            let snapped = self.delay.value;
-            self.delay
-                .slider
-                .update(cx, |slider, cx| slider.set_value(snapped, window, cx));
-        }
+    fn set_delay(&mut self, value: f32, window: &mut Window, cx: &mut Context<Self>, emit: bool) {
+        let value = clamp_param(self.delay.spec, value);
+        self.delay.value = value;
+        self.delay
+            .slider
+            .update(cx, |slider, cx| slider.set_value(value, window, cx));
+        self.live.delay_s = room_eq_delay_s_from_ms(value);
+        self.live = clamp_room_eq_channel(self.live.clone());
+        self.delay.value = room_eq_delay_ms(self.live.delay_s);
+        self.delay.slider.update(cx, |slider, cx| {
+            slider.set_value(self.delay.value, window, cx)
+        });
         if !self
-            .param(index)
+            .delay
             .input
             .read(cx)
             .focus_handle(cx)
             .is_focused(window)
         {
-            self.write_param(index, window, cx);
+            write_delay_box(&self.delay, window, cx);
         }
         if emit && !self.applying {
             cx.emit(RoomEqEvent::Edited);
@@ -353,46 +422,57 @@ impl RoomEqPanel {
         cx.notify();
     }
 
-    fn store_param(&mut self, index: usize, value: f32) {
-        if index == DELAY_INDEX {
-            self.live.delay_s = room_eq_delay_s_from_ms(value);
+    fn set_box(
+        &mut self,
+        band: usize,
+        freq: bool,
+        value: f32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        emit: bool,
+    ) {
+        let spec = self.box_control(band, freq).spec;
+        let value = clamp_param(spec, value);
+        self.box_control_mut(band, freq).value = value;
+        if freq {
+            self.live.bands[band].freq = value.round() as i16;
         } else {
-            let band = index / PARAMS_PER_BAND;
-            match index % PARAMS_PER_BAND {
-                0 => self.live.bands[band].gain_db = value,
-                1 => self.live.bands[band].freq = value.round() as i16,
-                _ => self.live.bands[band].q = value,
-            }
+            self.live.bands[band].q = value;
         }
         self.live = clamp_room_eq_channel(self.live.clone());
-        if index == DELAY_INDEX {
-            self.delay.value = room_eq_delay_ms(self.live.delay_s);
-        }
-    }
-
-    fn write_param(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let param = self.param(index);
-        let text = format_param(param.spec, param.value);
-        if param.input.read(cx).value().as_ref() != text {
-            param
-                .input
-                .update(cx, |input, cx| input.set_value(text, window, cx));
-        }
-    }
-
-    fn param(&self, index: usize) -> &ParamControl {
-        if index == DELAY_INDEX {
-            &self.delay
+        if freq {
+            self.freqs[band].value = f32::from(self.live.bands[band].freq);
         } else {
-            &self.bands[index]
+            self.qs[band].value = self.live.bands[band].q;
+        }
+        if !self
+            .box_control(band, freq)
+            .input
+            .read(cx)
+            .focus_handle(cx)
+            .is_focused(window)
+        {
+            write_box(self.box_control(band, freq), window, cx);
+        }
+        if emit && !self.applying {
+            cx.emit(RoomEqEvent::Edited);
+        }
+        cx.notify();
+    }
+
+    fn box_control(&self, band: usize, freq: bool) -> &BoxControl {
+        if freq {
+            &self.freqs[band]
+        } else {
+            &self.qs[band]
         }
     }
 
-    fn param_mut(&mut self, index: usize) -> &mut ParamControl {
-        if index == DELAY_INDEX {
-            &mut self.delay
+    fn box_control_mut(&mut self, band: usize, freq: bool) -> &mut BoxControl {
+        if freq {
+            &mut self.freqs[band]
         } else {
-            &mut self.bands[index]
+            &mut self.qs[band]
         }
     }
 
@@ -403,6 +483,16 @@ impl RoomEqPanel {
             gain_db: self.live.bands[band].gain_db,
             q: self.live.bands[band].q,
         })
+    }
+
+    fn type_name(&self, band: usize) -> &'static str {
+        let kind = self.live.bands[band].kind.max(0) as usize;
+        let labels = if band == 0 {
+            ROOMEQ_BAND1_TYPES
+        } else {
+            ROOMEQ_BAND89_TYPES
+        };
+        labels[kind.min(3)]
     }
 }
 
@@ -416,10 +506,68 @@ impl Render for RoomEqPanel {
         let grid = theme.border;
         let curve = theme.blue;
         let plot_bg = theme.muted;
-        let mut body = div()
+
+        let mut types = band_row("Type", &theme, scale);
+        let mut gains = band_row("Gain", &theme, scale);
+        let mut freqs = band_row("Freq", &theme, scale);
+        let mut qs = band_row("Q", &theme, scale);
+        for band in 0..9 {
+            types = types.child(
+                div()
+                    .w(scaled_px(BAND_WIDTH, scale))
+                    .flex()
+                    .justify_center()
+                    .when(room_eq_band_has_type(band), |this| {
+                        let select = match band {
+                            0 => &self.band1_type,
+                            7 => &self.band8_type,
+                            _ => &self.band9_type,
+                        };
+                        let full = self.type_name(band);
+                        this.child(
+                            div()
+                                .id(SharedString::from(format!("{id}-type-{band}")))
+                                .w(scaled_px(TYPE_WIDTH, scale))
+                                .tooltip(move |window, cx| {
+                                    gpui_kit::component::tooltip::Tooltip::new(full)
+                                        .build(window, cx)
+                                })
+                                .child(
+                                    Select::new(select)
+                                        .small()
+                                        .w_full()
+                                        .menu_width(scaled_px(TYPE_MENU_WIDTH, scale)),
+                                ),
+                        )
+                    }),
+            );
+            gains = gains.child(
+                div()
+                    .w(scaled_px(BAND_WIDTH, scale))
+                    .flex()
+                    .justify_center()
+                    .child(self.gains[band].clone()),
+            );
+            freqs = freqs.child(box_cell(
+                &self.freqs[band],
+                WheelTarget::Freq(band),
+                enabled,
+                scale,
+                cx,
+            ));
+            qs = qs.child(box_cell(
+                &self.qs[band],
+                WheelTarget::Q(band),
+                enabled,
+                scale,
+                cx,
+            ));
+        }
+
+        div()
             .flex()
             .flex_col()
-            .gap_2()
+            .gap_1()
             .child(
                 Checkbox::new(SharedString::from(format!("{id}-enabled")))
                     .small()
@@ -430,6 +578,9 @@ impl Render for RoomEqPanel {
                             return;
                         }
                         this.live.enabled = *on;
+                        for gain in &this.gains {
+                            gain.update(cx, |fader, cx| fader.set_disabled(!this.live.enabled, cx));
+                        }
                         cx.emit(RoomEqEvent::Edited);
                         cx.notify();
                     })),
@@ -481,7 +632,8 @@ impl Render for RoomEqPanel {
                     },
                 )
                 .w_full()
-                .h(scaled_px(PLOT_HEIGHT, scale)),
+                .h(scaled_px(PLOT_HEIGHT, scale))
+                .flex_none(),
             )
             .child(
                 div()
@@ -492,62 +644,28 @@ impl Render for RoomEqPanel {
                     .child("100")
                     .child("1k")
                     .child("10k"),
-            );
-        for band in 0..9 {
-            body = body.child(
-                gpui_kit::component::label::Label::new(format!("Band {}", band + 1))
-                    .text_color(theme.muted_foreground),
-            );
-            if room_eq_band_has_type(band) {
-                let select = match band {
-                    0 => &self.band1_type,
-                    7 => &self.band8_type,
-                    _ => &self.band9_type,
-                };
-                body = body.child(
-                    Select::new(select)
-                        .small()
-                        .menu_width(scaled_px(DROPDOWN_WIDTH, scale)),
-                );
-            }
-            body = body
-                .child(param_row(
-                    "Gain dB",
-                    &self.bands[band * 3],
-                    band * 3,
-                    enabled,
-                    &theme,
-                    scale,
-                    cx,
-                ))
-                .child(param_row(
-                    "Freq",
-                    &self.bands[band * 3 + 1],
-                    band * 3 + 1,
-                    enabled,
-                    &theme,
-                    scale,
-                    cx,
-                ))
-                .child(param_row(
-                    "Q",
-                    &self.bands[band * 3 + 2],
-                    band * 3 + 2,
-                    enabled,
-                    &theme,
-                    scale,
-                    cx,
-                ));
-        }
-        body.child(param_row(
-            "Delay ms",
-            &self.delay,
-            DELAY_INDEX,
-            true,
-            &theme,
-            scale,
-            cx,
-        ))
+            )
+            .child(types)
+            .child(gains)
+            .child(freqs)
+            .child(qs)
+            .child(delay_row(&self.delay, &theme, scale, cx))
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum WheelTarget {
+    Delay,
+    Freq(usize),
+    Q(usize),
+}
+
+fn gain_scale() -> VolumeScale {
+    VolumeScale {
+        min_db: -20.0,
+        max_db: 20.0,
+        step_db: 0.1,
+        neg_inf_db: -100.0,
     }
 }
 
@@ -579,57 +697,107 @@ fn room_eq_filter_type(band: usize, index: i16) -> FilterType {
     }
 }
 
-fn param_row(
-    label: &'static str,
-    param: &ParamControl,
-    index: usize,
+pub(crate) fn room_eq_type_short(name: &str) -> &'static str {
+    match name {
+        "Peak" => "Pk",
+        "Low Shelf" => "LS",
+        "High Shelf" => "HS",
+        "High Pass" => "HP",
+        "Low Pass" => "LP",
+        _ => "Pk",
+    }
+}
+
+fn band_row(label: &'static str, theme: &gpui_kit::component::Theme, scale: f32) -> Div {
+    div().flex().gap_1().items_center().child(
+        div()
+            .w(scaled_px(LABEL_WIDTH, scale))
+            .text_xs()
+            .text_color(theme.muted_foreground)
+            .child(label),
+    )
+}
+
+fn box_cell(
+    control: &BoxControl,
+    target: WheelTarget,
     enabled: bool,
+    scale: f32,
+    cx: &mut Context<RoomEqPanel>,
+) -> impl IntoElement {
+    div()
+        .id(SharedString::from(format!("roomeq-box-{target:?}")))
+        .w(scaled_px(BAND_WIDTH, scale))
+        .flex()
+        .justify_center()
+        .on_scroll(cx.listener(move |this, event, window, cx| {
+            this.on_wheel(target, event, window, cx);
+        }))
+        .child(
+            div()
+                .w(scaled_px(BOX_WIDTH, scale))
+                .child(Input::new(&control.input).small().disabled(!enabled)),
+        )
+}
+
+fn delay_row(
+    delay: &DelayControl,
     theme: &gpui_kit::component::Theme,
     scale: f32,
     cx: &mut Context<RoomEqPanel>,
 ) -> impl IntoElement {
     div()
-        .id(SharedString::from(format!("roomeq-{index}-row")))
+        .id("roomeq-delay-row")
         .flex()
         .items_center()
         .gap_1()
-        .on_scroll(cx.listener(move |this, event, window, cx| {
-            this.on_wheel(index, event, window, cx);
+        .on_scroll(cx.listener(|this, event, window, cx| {
+            this.on_wheel(WheelTarget::Delay, event, window, cx);
         }))
         .child(
             div()
                 .w(scaled_px(LABEL_WIDTH, scale))
                 .text_xs()
                 .text_color(theme.muted_foreground)
-                .child(label),
-        )
-        .child(
-            div().w(scaled_px(SLIDER_WIDTH, scale)).child(
-                Slider::new(&param.slider)
-                    .w(scaled_px(SLIDER_WIDTH, scale))
-                    .disabled(!enabled),
-            ),
+                .child("Delay"),
         )
         .child(
             div()
-                .w(scaled_px(BOX_WIDTH, scale))
+                .w(scaled_px(DELAY_SLIDER_WIDTH, scale))
+                .child(Slider::new(&delay.slider).w(scaled_px(DELAY_SLIDER_WIDTH, scale))),
+        )
+        .child(
+            div()
+                .w(scaled_px(DELAY_BOX_WIDTH, scale))
                 .ml(scaled_px(BOX_GAP, scale))
-                .child(Input::new(&param.input).small().disabled(!enabled)),
+                .child(Input::new(&delay.input).small()),
+        )
+        .child(
+            div()
+                .text_xs()
+                .text_color(theme.muted_foreground)
+                .child("ms"),
         )
 }
 
-fn make_param(spec: ParamSpec, window: &mut Window, cx: &mut Context<RoomEqPanel>) -> ParamControl {
+fn make_box(spec: ParamSpec, window: &mut Window, cx: &mut Context<RoomEqPanel>) -> BoxControl {
     let value = clamp_param(spec, spec.min);
+    let input = cx.new(|cx| InputState::new(window, cx).default_value(format_param(spec, value)));
+    BoxControl { spec, value, input }
+}
+
+fn make_delay(window: &mut Window, cx: &mut Context<RoomEqPanel>) -> DelayControl {
+    let value = clamp_param(DELAY, DELAY.min);
     let slider = cx.new(|_| {
         SliderState::new()
-            .min(spec.min)
-            .max(spec.max)
-            .step(spec.step)
+            .min(DELAY.min)
+            .max(DELAY.max)
+            .step(DELAY.step)
             .default_value(value)
     });
-    let input = cx.new(|cx| InputState::new(window, cx).default_value(format_param(spec, value)));
-    ParamControl {
-        spec,
+    let input = cx.new(|cx| InputState::new(window, cx).default_value(format_param(DELAY, value)));
+    DelayControl {
+        spec: DELAY,
         value,
         slider,
         input,
@@ -637,34 +805,49 @@ fn make_param(spec: ParamSpec, window: &mut Window, cx: &mut Context<RoomEqPanel
     }
 }
 
-fn subscribe_param(
-    param: &ParamControl,
-    index: usize,
+fn subscribe_delay(
+    delay: &DelayControl,
     window: &mut Window,
     cx: &mut Context<RoomEqPanel>,
     subscriptions: &mut Vec<Subscription>,
 ) {
     subscriptions.push(cx.subscribe_in(
-        &param.slider,
+        &delay.slider,
         window,
-        move |this, _, event: &SliderEvent, window, cx| {
-            this.on_slider(index, event, window, cx);
+        |this, _, event: &SliderEvent, window, cx| {
+            this.on_delay_slider(event, window, cx);
         },
     ));
     subscriptions.push(cx.subscribe_in(
-        &param.input,
+        &delay.input,
+        window,
+        |this, _, event: &InputEvent, window, cx| {
+            this.on_delay_input(event, window, cx);
+        },
+    ));
+}
+
+fn subscribe_box(
+    control: &BoxControl,
+    band: usize,
+    freq: bool,
+    window: &mut Window,
+    cx: &mut Context<RoomEqPanel>,
+    subscriptions: &mut Vec<Subscription>,
+) {
+    subscriptions.push(cx.subscribe_in(
+        &control.input,
         window,
         move |this, _, event: &InputEvent, window, cx| {
-            this.on_input(index, event, window, cx);
+            this.on_box_input(band, freq, event, window, cx);
         },
     ));
 }
 
 fn subscribe_type(
     cx: &mut Context<RoomEqPanel>,
-    select: &Entity<SelectState<SearchableVec<&'static str>>>,
+    select: &Entity<SelectState<SearchableVec<TypeChoice>>>,
     band: usize,
-    labels: &'static [&'static str],
     subscriptions: &mut Vec<Subscription>,
 ) {
     subscriptions.push(cx.subscribe(select, move |this, _, event, cx| {
@@ -672,24 +855,31 @@ fn subscribe_type(
             return;
         }
         let SelectEvent::Confirm(value) = event;
-        if let Some(name) = value {
-            if let Some(index) = labels.iter().position(|label| label == name) {
-                this.live.bands[band].kind = index as i16;
-                cx.emit(RoomEqEvent::Edited);
-                cx.notify();
-            }
+        if let Some(index) = value {
+            this.live.bands[band].kind = *index as i16;
+            cx.emit(RoomEqEvent::Edited);
+            cx.notify();
         }
     }));
 }
 
-fn select_static(
+fn select_types(
     labels: &'static [&'static str],
     window: &mut Window,
     cx: &mut Context<RoomEqPanel>,
-) -> Entity<SelectState<SearchableVec<&'static str>>> {
+) -> Entity<SelectState<SearchableVec<TypeChoice>>> {
+    let items = labels
+        .iter()
+        .enumerate()
+        .map(|(index, name)| TypeChoice {
+            index,
+            name,
+            short: room_eq_type_short(name),
+        })
+        .collect::<Vec<_>>();
     cx.new(|cx| {
         SelectState::new(
-            SearchableVec::new(labels.to_vec()),
+            SearchableVec::new(items),
             Some(IndexPath::new(0)),
             window,
             cx,
@@ -698,7 +888,7 @@ fn select_static(
 }
 
 fn set_type(
-    select: &Entity<SelectState<SearchableVec<&'static str>>>,
+    select: &Entity<SelectState<SearchableVec<TypeChoice>>>,
     value: i16,
     window: &mut Window,
     cx: &mut Context<RoomEqPanel>,
@@ -706,6 +896,24 @@ fn set_type(
     select.update(cx, |select, cx| {
         select.set_selected_index(Some(IndexPath::new(value.max(0) as usize)), window, cx);
     });
+}
+
+fn write_box(control: &BoxControl, window: &mut Window, cx: &mut Context<RoomEqPanel>) {
+    let text = format_param(control.spec, control.value);
+    if control.input.read(cx).value().as_ref() != text {
+        control
+            .input
+            .update(cx, |input, cx| input.set_value(text, window, cx));
+    }
+}
+
+fn write_delay_box(delay: &DelayControl, window: &mut Window, cx: &mut Context<RoomEqPanel>) {
+    let text = format_param(delay.spec, delay.value);
+    if delay.input.read(cx).value().as_ref() != text {
+        delay
+            .input
+            .update(cx, |input, cx| input.set_value(text, window, cx));
+    }
 }
 
 fn clamp_param(spec: ParamSpec, value: f32) -> f32 {
@@ -734,5 +942,23 @@ fn slider_f32(value: SliderValue) -> f32 {
     match value {
         SliderValue::Single(value) => value,
         SliderValue::Range(start, _) => start,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::room_eq_type_short;
+
+    #[test]
+    fn type_short_labels_are_one_or_two_letters() {
+        for name in ["Peak", "Low Shelf", "High Shelf", "High Pass", "Low Pass"] {
+            let short = room_eq_type_short(name);
+            assert!((1..=2).contains(&short.len()), "{name} -> {short}");
+        }
+        assert_eq!(room_eq_type_short("Peak"), "Pk");
+        assert_eq!(room_eq_type_short("Low Shelf"), "LS");
+        assert_eq!(room_eq_type_short("High Shelf"), "HS");
+        assert_eq!(room_eq_type_short("High Pass"), "HP");
+        assert_eq!(room_eq_type_short("Low Pass"), "LP");
     }
 }

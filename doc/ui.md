@@ -70,9 +70,12 @@ controls follow the card after refresh.
 
 Room EQ is output-only. Each output strip has an `R` button after
 Settings, EQ, and D. The tooltip is `Room Equalizer`. Input and playback
-strips have no `R` button. Clicking `R` opens a pop-out with the Room EQ
-enable, a 9-band graph, the same band controls as before, and a Delay
-slider under the bands. Delay is 0.00…42.00 ms in steps of 0.01 ms.
+strips have no `R` button. Clicking `R` opens a wider pop-out with the
+Room EQ enable, a 9-band graph that stays visible, and the nine bands in
+columns. Each band gain is a vertical slider. Freq and Q are input boxes
+only. Band type on bands 1, 8, and 9 is a narrow dropdown: the closed
+control shows `Pk`, `LS`, `HS`, `HP`, or `LP`, and the open menu and
+tooltip keep the full name. Delay is 0.00…42.00 ms in steps of 0.01 ms.
 The protocol wiki lists dump `0x35D0` as `int*100, 0.00ms-42.5ms`, so
 one register count is 0.01 ms. The crate now uses scale `0.01`, and a
 write of 6.06 ms stores raw `606`. oscmix still uses scale `0.001` with
