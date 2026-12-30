@@ -395,12 +395,13 @@ dump is any other value. The crate snapshot still exposes the raw register;
 `ctl_bool` treats any non-zero as true, so a raw crate read of enable `50`
 looks on.
 
-Wiki delay scale is `int*100, 0.00ms–42.5ms`. The crate and oscmix use scale
-`0.001` with max 425 (0.425 s). The User's Guide says 0…42 ms in steps of
-0.01 ms. The mixer delay slider uses 0.00…42.00 ms and maps
-`delay_ms = delay_s * 100`, so a write still uses the crate float
-`delay_s = raw * 0.001`. Raw delay `250` was observed; which unit the card
-means was not independently measured.
+Wiki delay scale is `int*100, 0.00ms–42.5ms`, the same `int*100` notation as
+volume cal and reverb room scale. One raw count is 0.01 ms. The UFX II wiki
+page says the same: `1/100 fixed point, 0.00ms-42.50ms`. oscmix still uses
+scale `0.001` with max 425. The crate now uses scale `0.01`, so raw `606` is
+6.06 ms. The User's Guide says 0…42 ms in steps of 0.01 ms. The mixer delay
+slider uses that range and step. Raw delay `250` was observed, which is
+2.50 ms on the wiki scale.
 
 ### Control Room
 

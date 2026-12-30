@@ -83,7 +83,8 @@ pub fn scale_for(ctl: Control) -> Option<f32> {
         Control::AutolevelMaxGain | Control::AutolevelHeadroom | Control::AutolevelRiseTime => 0.1,
         Control::OutputVolume => 0.1,
         Control::OutputVolumeCal => 0.01,
-        Control::RoomEqDelay => 0.001,
+        // Protocol wiki: int*100, 0.00ms-42.5ms. oscmix still uses 0.001/max 425.
+        Control::RoomEqDelay => 0.01,
         Control::RoomEqBand1Gain
         | Control::RoomEqBand2Gain
         | Control::RoomEqBand3Gain
@@ -348,6 +349,16 @@ mod tests {
         assert_eq!(sample_rate_from_index(8), 192000);
         assert_eq!(sample_rate_from_index(9), 0);
         assert_eq!(sample_rate_to_index(44100), Some(1));
+    }
+
+    #[test]
+    fn room_eq_delay_scale_is_hundredths_of_a_millisecond() {
+        let scale = scale_for(Control::RoomEqDelay).unwrap();
+        assert!((scale - 0.01).abs() < 1e-6);
+        assert_eq!(to_fixed(6.06, scale), 606);
+        assert!((from_fixed(606, scale) - 6.06).abs() < 1e-5);
+        assert_eq!(to_fixed(0.01, scale), 1);
+        assert_eq!(to_fixed(42.0, scale), 4200);
     }
 
     #[test]

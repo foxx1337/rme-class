@@ -73,10 +73,10 @@ Settings, EQ, and D. The tooltip is `Room Equalizer`. Input and playback
 strips have no `R` button. Clicking `R` opens a pop-out with the Room EQ
 enable, a 9-band graph, the same band controls as before, and a Delay
 slider under the bands. Delay is 0.00…42.00 ms in steps of 0.01 ms.
-The crate delay float stays `raw * 0.001`. Wiki delay is `raw * 0.1` ms,
-so the slider shows `delay_s * 100`. A write still goes through
-`RoomEqDelay` as that float. The register count is `round(delay_ms * 10)`,
-so the card step is 0.1 ms. The UCX II has 9 Room EQ bands on hardware
+The protocol wiki lists dump `0x35D0` as `int*100, 0.00ms-42.5ms`, so
+one register count is 0.01 ms. The crate now uses scale `0.01`, and a
+write of 6.06 ms stores raw `606`. oscmix still uses scale `0.001` with
+max 425. The UCX II has 9 Room EQ bands on hardware
 outputs. The crate maps all 20 outputs. The User's Guide says Room EQ is
 output-only and that at most 16 channels or 8 stereo channels can run at
 once. The mixer follows the crate map and does not enforce that cap.

@@ -2247,18 +2247,25 @@ pub fn room_eq_band_has_type(band: usize) -> bool {
 }
 
 /// User's Guide 25.3.3: Delay 0 ms to 42 ms, steps of 0.01 ms.
+/// Protocol wiki `35d0`: `int*100, 0.00ms-42.5ms`, so one raw count is 0.01 ms.
 pub const ROOMEQ_DELAY_MAX_MS: f32 = 42.0;
 pub const ROOMEQ_DELAY_STEP_MS: f32 = 0.01;
-/// Wiki delay is `int*100` over 0.00–42.5 ms, so one raw count is 0.1 ms.
-/// The crate stores `delay_s = raw * 0.001`, therefore `delay_ms = delay_s * 100`.
-pub const ROOMEQ_DELAY_MS_PER_S: f32 = 100.0;
 
 pub fn room_eq_delay_ms(delay_s: f32) -> f32 {
-    delay_s * ROOMEQ_DELAY_MS_PER_S
+    delay_s
 }
 
 pub fn room_eq_delay_s_from_ms(delay_ms: f32) -> f32 {
-    delay_ms / ROOMEQ_DELAY_MS_PER_S
+    delay_ms
+}
+
+/// Older `ui.toml` stored the oscmix/crate float `raw * 0.001`.
+fn room_eq_saved_delay_ms(channel: &SavedRoomEqChannel) -> f32 {
+    if let Some(delay_ms) = channel.delay_ms {
+        delay_ms
+    } else {
+        channel.delay_s * 10.0
+    }
 }
 
 pub fn room_eq_from_snapshot(snap: &UcxiiState) -> RoomEqLive {
@@ -2289,7 +2296,8 @@ pub fn saved_from_room_eq(live: &RoomEqLive) -> SavedRoomEq {
             .iter()
             .map(|channel| SavedRoomEqChannel {
                 enabled: channel.enabled,
-                delay_s: channel.delay_s,
+                delay_s: room_eq_delay_ms(channel.delay_s),
+                delay_ms: Some(room_eq_delay_ms(channel.delay_s)),
                 bands: channel
                     .bands
                     .iter()
@@ -2316,7 +2324,7 @@ fn room_eq_from_saved(saved: &SavedRoomEq) -> Option<RoomEqLive> {
         }
         live.outputs[out] = clamp_room_eq_channel(RoomEqChannelLive {
             enabled: channel.enabled,
-            delay_s: channel.delay_s,
+            delay_s: room_eq_saved_delay_ms(channel),
             bands: std::array::from_fn(|band| RoomEqBandLive {
                 kind: channel.bands[band].kind,
                 gain_db: channel.bands[band].gain_db,
@@ -2399,12 +2407,7 @@ fn room_eq_scaled_raw(ctl: Control, raw: i16) -> f32 {
 }
 
 pub fn clamp_room_eq_channel(mut live: RoomEqChannelLive) -> RoomEqChannelLive {
-    live.delay_s = snap_f32(
-        live.delay_s,
-        0.0,
-        room_eq_delay_s_from_ms(ROOMEQ_DELAY_MAX_MS),
-        0.001,
-    );
+    live.delay_s = snap_f32(live.delay_s, 0.0, ROOMEQ_DELAY_MAX_MS, ROOMEQ_DELAY_STEP_MS);
     for (index, band) in live.bands.iter_mut().enumerate() {
         if room_eq_band_has_type(index) {
             band.kind = band.kind.clamp(0, 3);
@@ -2448,7 +2451,7 @@ pub fn writes_for_room_eq(before: &RoomEqLive, after: &RoomEqLive) -> Vec<WriteO
                 value: Value::Bool(b.enabled),
             });
         }
-        if (a.delay_s - b.delay_s).abs() > 1e-4 {
+        if (a.delay_s - b.delay_s).abs() > 1e-3 {
             writes.push(WriteOp::Set {
                 ctl: Control::RoomEqDelay,
                 target,
@@ -3884,7 +3887,7 @@ mod tests {
         assert!(live.outputs[2].enabled);
         assert!((live.outputs[2].bands[0].gain_db - 1.5).abs() < 1e-5);
         assert_eq!(live.outputs[2].bands[0].freq, 80);
-        assert!((live.outputs[2].delay_s - 0.012).abs() < 1e-5);
+        assert!((live.outputs[2].delay_s - 0.12).abs() < 1e-5);
 
         let mut after = live.clone();
         after.outputs[2].enabled = false;
@@ -3900,14 +3903,33 @@ mod tests {
 
     #[test]
     fn room_eq_delay_slider_maps_ms_onto_crate_float() {
-        assert!((room_eq_delay_ms(0.012) - 1.2).abs() < 1e-5);
-        assert!((room_eq_delay_s_from_ms(42.0) - 0.42).abs() < 1e-5);
+        assert!((room_eq_delay_ms(0.12) - 0.12).abs() < 1e-5);
+        assert!((room_eq_delay_s_from_ms(42.0) - 42.0).abs() < 1e-5);
         let mut live = RoomEqChannelLive::default();
-        live.delay_s = 0.425;
-        let clamped = clamp_room_eq_channel(live);
-        assert!((clamped.delay_s - 0.42).abs() < 1e-5);
-        let raw = rme_ucxii::to_fixed(room_eq_delay_s_from_ms(12.0), 0.001);
-        assert_eq!(raw, 120);
+        live.delay_s = 42.5;
+        let clamped = clamp_room_eq_channel(live.clone());
+        assert!((clamped.delay_s - 42.0).abs() < 1e-5);
+        live.delay_s = 6.06;
+        let kept = clamp_room_eq_channel(live);
+        assert!((kept.delay_s - 6.06).abs() < 1e-5);
+        let scale = rme_ucxii::scale_for(Control::RoomEqDelay).unwrap();
+        assert!((scale - 0.01).abs() < 1e-6);
+        assert_eq!(rme_ucxii::to_fixed(6.06, scale), 606);
+        assert!((rme_ucxii::from_fixed(606, scale) - 6.06).abs() < 1e-5);
+        assert_eq!(rme_ucxii::to_fixed(0.01, scale), 1);
+
+        let mut snap = UcxiiState::new();
+        let read = rme_ucxii::map::ROOMEQ_READ_BASE + (2 << 5);
+        snap.registers.insert(read, 1);
+        let live = room_eq_from_snapshot(&snap);
+        assert!((live.outputs[2].delay_s - 0.01).abs() < 1e-5);
+        let mut after = live.clone();
+        after.outputs[2].delay_s = 6.06;
+        let writes = writes_for_room_eq(&live, &after);
+        apply_writes_locally(&mut snap, &writes);
+        assert_eq!(snap.registers.get(&read).copied(), Some(606));
+        let painted = room_eq_from_snapshot(&snap);
+        assert!((painted.outputs[2].delay_s - 6.06).abs() < 1e-5);
     }
 
     #[test]

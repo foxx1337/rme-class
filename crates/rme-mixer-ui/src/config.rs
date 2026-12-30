@@ -77,7 +77,11 @@ pub struct SavedRoomEq {
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct SavedRoomEqChannel {
     pub enabled: bool,
+    /// Legacy crate float (`raw * 0.001`). New files also write `delay_ms`.
     pub delay_s: f32,
+    /// Delay in milliseconds. Missing in older `ui.toml` files.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delay_ms: Option<f32>,
     pub bands: Vec<SavedRoomEqBand>,
 }
 
@@ -570,7 +574,8 @@ mod tests {
             outputs: (0..20)
                 .map(|out| SavedRoomEqChannel {
                     enabled: out == 2,
-                    delay_s: if out == 2 { 0.012 } else { 0.0 },
+                    delay_s: if out == 2 { 0.12 } else { 0.0 },
+                    delay_ms: if out == 2 { Some(0.12) } else { Some(0.0) },
                     bands: (0..9)
                         .map(|band| SavedRoomEqBand {
                             kind: 0,
