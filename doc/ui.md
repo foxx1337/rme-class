@@ -72,7 +72,8 @@ Room EQ is output-only. Each output strip has an `R` button after
 Settings, EQ, and D. The tooltip is `Room Equalizer`. Input and playback
 strips have no `R` button. Clicking `R` opens a wider pop-out with the
 Room EQ enable, a 9-band graph that stays visible, and the nine bands in
-columns. Each band gain is a vertical slider. Freq and Q are input boxes
+columns. The Room EQ graph uses the same 20 Hz…20 kHz axis and the same
+`100` / `1k` / `10k` / `20k` labels as the 3-band EQ graph. Each band gain is a vertical slider. Freq and Q are input boxes
 only. Band type on bands 1, 8, and 9 is a narrow dropdown: the closed
 control shows `Pk`, `LS`, `HS`, `HP`, or `LP`, and the open menu and
 tooltip keep the full name. Delay is 0.00…42.00 ms in steps of 0.01 ms.
@@ -423,7 +424,10 @@ checkbox sits on the title line and uses `EQ` as its label. When that
 checkbox is off, every other control in the panel is disabled. The panel
 does not repeat the category name. The plot is 72 px tall, and the band and
 Low Cut controls sit slightly below it. The plot clips the EQ curve to
-the plot rectangle. Each band type button sits above
+the plot rectangle. The curve runs from about 20 Hz at the left edge to
+about 20 kHz at the right edge. Labels under the plot are `100`, `1k`,
+`10k`, and `20k`. `10k` sits at 10 kHz, and `20k` sits at the right edge.
+Each band type button sits above
 its gain slider. There is no Type label. Band gain reuses `VolumeFader`
 on −20…+20 dB. The gain numeric boxes are 52 px wide so values such as
 17.1 fit. Band 1 types are Peak, Low Shelf, High Pass, and Low

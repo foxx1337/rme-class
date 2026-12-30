@@ -14,6 +14,7 @@ use crate::bind::{
     ROOMEQ_DELAY_STEP_MS,
 };
 use crate::db::VolumeScale;
+use crate::eq::plot_freq_labels;
 use crate::fader::{VolumeFader, VolumeFaderEvent};
 use crate::scale::scaled_px;
 
@@ -635,16 +636,7 @@ impl Render for RoomEqPanel {
                 .h(scaled_px(PLOT_HEIGHT, scale))
                 .flex_none(),
             )
-            .child(
-                div()
-                    .flex()
-                    .justify_between()
-                    .text_xs()
-                    .text_color(theme.muted_foreground)
-                    .child("100")
-                    .child("1k")
-                    .child("10k"),
-            )
+            .child(plot_freq_labels(theme.muted_foreground))
             .child(types)
             .child(gains)
             .child(freqs)

@@ -530,16 +530,7 @@ impl Render for EqPanel {
             .h(scaled_px(PLOT_HEIGHT, scale)),
         );
 
-        body = body.child(
-            div()
-                .flex()
-                .justify_between()
-                .text_xs()
-                .text_color(theme.muted_foreground)
-                .child("100")
-                .child("1k")
-                .child("10k"),
-        );
+        body = body.child(plot_freq_labels(theme.muted_foreground));
 
         let mut types = div()
             .flex()
@@ -680,5 +671,51 @@ impl Render for EqPanel {
         }
 
         body
+    }
+}
+
+/// Plot x for a frequency. The curve uses `freq = 10^(x/width * 3 + 1.3)`,
+/// so 20 Hz is the left edge and 20 kHz is the right edge.
+pub(crate) fn plot_freq_fraction(freq: f32) -> f32 {
+    ((freq.log10() - 1.3) / 3.0).clamp(0.0, 1.0)
+}
+
+/// Frequency labels under the EQ and Room EQ plots.
+/// 100 Hz, 1 kHz, and 10 kHz sit on those frequencies. 20k is the right edge.
+pub(crate) fn plot_freq_labels(muted: Hsla) -> impl IntoElement {
+    div()
+        .relative()
+        .w_full()
+        .h(px(16.))
+        .text_xs()
+        .text_color(muted)
+        .child(centered_freq_label("100", plot_freq_fraction(100.0)))
+        .child(centered_freq_label("1k", plot_freq_fraction(1000.0)))
+        .child(centered_freq_label("10k", plot_freq_fraction(10000.0)))
+        .child(div().absolute().right_0().child("20k"))
+}
+
+fn centered_freq_label(label: &'static str, fraction: f32) -> impl IntoElement {
+    div()
+        .absolute()
+        .left(relative(fraction))
+        .w(px(0.))
+        .flex()
+        .justify_center()
+        .child(label)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::plot_freq_fraction;
+
+    #[test]
+    fn plot_axis_places_10k_before_the_20k_right_edge() {
+        assert!((plot_freq_fraction(100.0) - 7.0 / 30.0).abs() < 0.01);
+        assert!((plot_freq_fraction(1000.0) - 17.0 / 30.0).abs() < 0.01);
+        assert!((plot_freq_fraction(10000.0) - 0.9).abs() < 0.01);
+        assert!((plot_freq_fraction(20000.0) - 1.0).abs() < 0.01);
+        let right = 10f32.powf(1.3 + 3.0);
+        assert!((right - 19952.623).abs() < 1.0);
     }
 }
