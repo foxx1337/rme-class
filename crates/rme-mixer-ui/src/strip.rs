@@ -10,6 +10,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::balance::{BalanceControl, BALANCE_HEIGHT};
+use crate::bind::RoomEqChannelLive;
 use crate::db::VolumeScale;
 use crate::dynamics::DynamicsPanel;
 use crate::eq::EqPanel;
@@ -17,6 +18,7 @@ use crate::fader::TRACK_HIT_WIDTH;
 use crate::live::{DynamicsValues, EqValues, SettingsValues, StripLive};
 use crate::meter::{LevelMeter, MeterPair};
 use crate::pair::{stereo_pair_name, VolumePair, VolumePairEvent, FADER_HEIGHT};
+use crate::room_eq::RoomEqPanel;
 use crate::scale::{scaled, scaled_px, BUTTON_SM, GAP_1, GAP_2, INPUT_SM, TEXT_SM, TEXT_XS};
 use crate::settings::SettingsPanel;
 use crate::stereo::StereoVolume;
@@ -36,6 +38,7 @@ const POPOUT_GAP: f32 = 8.0;
 const SETTINGS_POPOUT_WIDTH: f32 = 180.0;
 const DYNAMICS_POPOUT_WIDTH: f32 = 300.0;
 const EQ_POPOUT_WIDTH: f32 = 360.0;
+const ROOM_EQ_POPOUT_WIDTH: f32 = 360.0;
 
 /// UCX II strip category. Flags follow `rme-ucxii` channel tables.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -77,6 +80,10 @@ impl StripCategory {
 
     pub fn has_eq_dyn(self) -> bool {
         !matches!(self, Self::Playback)
+    }
+
+    pub fn has_room_eq(self) -> bool {
+        self.is_output()
     }
 
     pub fn is_output(self) -> bool {
@@ -159,6 +166,7 @@ pub enum PopoutKind {
     Settings,
     Eq,
     Dynamics,
+    RoomEq,
 }
 
 impl PopoutKind {
@@ -167,6 +175,7 @@ impl PopoutKind {
             Self::Settings => "Settings",
             Self::Eq => "EQ",
             Self::Dynamics => "Dynamics",
+            Self::RoomEq => "Room EQ",
         }
     }
 }
@@ -187,10 +196,12 @@ struct StripChrome {
     settings: Option<Entity<SettingsPanel>>,
     eq: Option<Entity<EqPanel>>,
     dynamics: Option<Entity<DynamicsPanel>>,
+    room_eq: Option<Entity<RoomEqPanel>>,
     pan: Option<Entity<BalanceControl>>,
     settings_values: SettingsValues,
     eq_values: EqValues,
     dynamics_values: DynamicsValues,
+    room_eq_values: RoomEqChannelLive,
     submix_stereo: bool,
     mute: bool,
     solo: bool,
@@ -208,10 +219,12 @@ impl StripChrome {
             settings: None,
             eq: None,
             dynamics: None,
+            room_eq: None,
             pan,
             settings_values: SettingsValues::default(),
             eq_values: EqValues::default(),
             dynamics_values: DynamicsValues::default(),
+            room_eq_values: RoomEqChannelLive::default(),
             submix_stereo: true,
             mute: false,
             solo: false,
@@ -240,6 +253,13 @@ impl StripChrome {
             .map(|panel| panel.read(cx).values())
             .unwrap_or_else(|| self.dynamics_values.clone())
     }
+
+    fn room_eq_values(&self, cx: &App) -> RoomEqChannelLive {
+        self.room_eq
+            .as_ref()
+            .map(|panel| panel.read(cx).values())
+            .unwrap_or_else(|| self.room_eq_values.clone())
+    }
 }
 
 #[derive(Clone)]
@@ -248,6 +268,7 @@ struct CardIds {
     settings: SharedString,
     eq: SharedString,
     dynamics: SharedString,
+    room_eq: SharedString,
     meters: SharedString,
     meter: SharedString,
     stereo: SharedString,
@@ -264,6 +285,7 @@ impl CardIds {
             settings: format!("{card_id}-settings").into(),
             eq: format!("{card_id}-eq").into(),
             dynamics: format!("{card_id}-dyn").into(),
+            room_eq: format!("{card_id}-roomeq").into(),
             meters: format!("{card_id}-meters").into(),
             meter: format!("{card_id}-meter").into(),
             stereo: format!("{card_id}-stereo").into(),
@@ -409,6 +431,11 @@ impl ChannelStrip {
                     dynamics.update(cx, |panel, cx| panel.set_ui_scale(scale, cx));
                 }
             }
+            if chrome.popout == Some(PopoutKind::RoomEq) {
+                if let Some(room_eq) = &chrome.room_eq {
+                    room_eq.update(cx, |panel, cx| panel.set_ui_scale(scale, cx));
+                }
+            }
             if let Some(pan) = &chrome.pan {
                 pan.update(cx, |control, cx| control.set_ui_scale(scale, cx));
             }
@@ -484,6 +511,10 @@ impl ChannelStrip {
                     .is_some_and(|eq| eq.read(cx).slider_dragging(cx))
                 || chrome
                     .dynamics
+                    .as_ref()
+                    .is_some_and(|panel| panel.read(cx).slider_dragging())
+                || chrome
+                    .room_eq
                     .as_ref()
                     .is_some_and(|panel| panel.read(cx).slider_dragging())
             {
@@ -576,6 +607,63 @@ impl ChannelStrip {
                 .read(cx)
                 .keep_dragged(&mut live.dynamics_r, &current.dynamics_r);
         }
+    }
+
+    pub fn room_eq_channels(
+        &self,
+        cx: &App,
+    ) -> (RoomEqChannelLive, RoomEqChannelLive, RoomEqChannelLive) {
+        (
+            self.stereo.room_eq_values(cx),
+            self.left.room_eq_values(cx),
+            self.right.room_eq_values(cx),
+        )
+    }
+
+    pub fn keep_dragged_room_eq(
+        &self,
+        stereo: &mut RoomEqChannelLive,
+        left: &mut RoomEqChannelLive,
+        right: &mut RoomEqChannelLive,
+        current_stereo: &RoomEqChannelLive,
+        current_left: &RoomEqChannelLive,
+        current_right: &RoomEqChannelLive,
+        cx: &App,
+    ) {
+        if let Some(panel) = &self.stereo.room_eq {
+            panel.read(cx).keep_dragged(stereo, current_stereo);
+        }
+        if let Some(panel) = &self.left.room_eq {
+            panel.read(cx).keep_dragged(left, current_left);
+        }
+        if let Some(panel) = &self.right.room_eq {
+            panel.read(cx).keep_dragged(right, current_right);
+        }
+    }
+
+    pub fn apply_room_eq(
+        &mut self,
+        stereo: RoomEqChannelLive,
+        left: RoomEqChannelLive,
+        right: RoomEqChannelLive,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.applying = true;
+        self.stereo.room_eq_values = stereo.clone();
+        self.left.room_eq_values = left.clone();
+        self.right.room_eq_values = right.clone();
+        if let Some(panel) = &self.stereo.room_eq {
+            panel.update(cx, |panel, cx| panel.apply(stereo, window, cx));
+        }
+        if let Some(panel) = &self.left.room_eq {
+            panel.update(cx, |panel, cx| panel.apply(left, window, cx));
+        }
+        if let Some(panel) = &self.right.room_eq {
+            panel.update(cx, |panel, cx| panel.apply(right, window, cx));
+        }
+        self.applying = false;
+        cx.notify();
     }
 
     pub fn live(&self, cx: &App) -> StripLive {
@@ -782,6 +870,7 @@ impl ChannelStrip {
                     self.stereo.settings.clone(),
                     self.stereo.eq.clone(),
                     self.stereo.dynamics.clone(),
+                    self.stereo.room_eq.clone(),
                     self.stereo.pan.clone(),
                 ),
             ),
@@ -795,6 +884,7 @@ impl ChannelStrip {
                     self.left.settings.clone(),
                     self.left.eq.clone(),
                     self.left.dynamics.clone(),
+                    self.left.room_eq.clone(),
                     self.left.pan.clone(),
                 ),
             ),
@@ -808,11 +898,12 @@ impl ChannelStrip {
                     self.right.settings.clone(),
                     self.right.eq.clone(),
                     self.right.dynamics.clone(),
+                    self.right.room_eq.clone(),
                     self.right.pan.clone(),
                 ),
             ),
         };
-        let (mute, solo, selected, popout, settings, eq, dynamics, pan) = chrome_snapshot;
+        let (mute, solo, selected, popout, settings, eq, dynamics, room_eq, pan) = chrome_snapshot;
 
         let popout_buttons = div()
             .flex()
@@ -862,6 +953,23 @@ impl ChannelStrip {
                         .selected(popout == Some(PopoutKind::Dynamics))
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.toggle_popout(side, PopoutKind::Dynamics, window, cx);
+                        })),
+                )
+            })
+            .when(category.has_room_eq(), |this| {
+                this.child(
+                    Button::new(ids.room_eq.clone())
+                        .small()
+                        .compact()
+                        .h(scaled(BUTTON_SM, scale))
+                        .text_size(scaled(TEXT_SM, scale))
+                        .w(scaled_px(POPOUT_BUTTON_WIDTH, scale))
+                        .px(scaled(4.0, scale))
+                        .label("R")
+                        .tooltip("Room Equalizer")
+                        .selected(popout == Some(PopoutKind::RoomEq))
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.toggle_popout(side, PopoutKind::RoomEq, window, cx);
                         })),
                 )
             });
@@ -1058,7 +1166,9 @@ impl ChannelStrip {
                 .h(scaled_px(STRIP_HEIGHT, scale))
                 .overflow_y_scroll()
                 .when(
-                    kind != PopoutKind::Eq && kind != PopoutKind::Dynamics,
+                    kind != PopoutKind::Eq
+                        && kind != PopoutKind::Dynamics
+                        && kind != PopoutKind::RoomEq,
                     |this| {
                         this.child(
                             div()
@@ -1083,6 +1193,10 @@ impl ChannelStrip {
             } else if kind == PopoutKind::Eq {
                 if let Some(eq) = eq {
                     body = body.child(eq);
+                }
+            } else if kind == PopoutKind::RoomEq {
+                if let Some(room_eq) = room_eq {
+                    body = body.child(room_eq);
                 }
             } else if let Some(dynamics) = dynamics {
                 body = body.child(dynamics);
@@ -1185,6 +1299,22 @@ impl ChannelStrip {
                     }));
                 self.chrome_mut(side).dynamics = Some(dynamics);
             }
+            PopoutKind::RoomEq if category.has_room_eq() && chrome.room_eq.is_none() => {
+                let values = chrome.room_eq_values.clone();
+                let room_eq =
+                    cx.new(|cx| RoomEqPanel::new(format!("{}-roomeq", chrome.id), window, cx));
+                room_eq.update(cx, |panel, cx| {
+                    panel.set_ui_scale(scale, cx);
+                    panel.apply(values, window, cx);
+                });
+                self._subscriptions
+                    .push(cx.observe(&room_eq, |this, _, cx| {
+                        if !this.applying_scale {
+                            this.emit_edited(cx);
+                        }
+                    }));
+                self.chrome_mut(side).room_eq = Some(room_eq);
+            }
             _ => {}
         }
     }
@@ -1228,6 +1358,15 @@ impl ChannelStrip {
                     });
                 }
             }
+            PopoutKind::RoomEq => {
+                if let Some(room_eq) = chrome.room_eq.clone() {
+                    let values = chrome.room_eq_values.clone();
+                    room_eq.update(cx, |panel, cx| {
+                        panel.set_ui_scale(scale, cx);
+                        panel.apply(values, window, cx);
+                    });
+                }
+            }
         }
     }
 }
@@ -1237,6 +1376,7 @@ fn popout_width(kind: PopoutKind) -> f32 {
         PopoutKind::Eq => EQ_POPOUT_WIDTH,
         PopoutKind::Dynamics => DYNAMICS_POPOUT_WIDTH,
         PopoutKind::Settings => SETTINGS_POPOUT_WIDTH,
+        PopoutKind::RoomEq => ROOM_EQ_POPOUT_WIDTH,
     }
 }
 
@@ -1275,6 +1415,11 @@ mod tests {
         assert!(StripCategory::InputMicLine.has_eq_dyn());
         assert!(!StripCategory::OutputAnalog.has_submix());
         assert!(StripCategory::OutputPhones.has_eq_dyn());
+        assert!(StripCategory::OutputAnalog.has_room_eq());
+        assert!(StripCategory::OutputPhones.has_room_eq());
+        assert!(StripCategory::OutputDigital.has_room_eq());
+        assert!(!StripCategory::InputMicLine.has_room_eq());
+        assert!(!StripCategory::Playback.has_room_eq());
     }
 
     #[test]

@@ -2246,16 +2246,19 @@ pub fn room_eq_band_has_type(band: usize) -> bool {
     band == 0 || band == 7 || band == 8
 }
 
-pub fn room_eq_output_labels(snap: Option<&UcxiiState>) -> Vec<String> {
-    (0..OUTPUTS)
-        .map(|index| {
-            channel_name(snap.map(|s| s.outputs[index].name.as_str()), || {
-                rme_ucxii::output_info(index)
-                    .map(|info| info.name.to_string())
-                    .unwrap_or_else(|_| format!("Out {}", index + 1))
-            })
-        })
-        .collect()
+/// User's Guide 25.3.3: Delay 0 ms to 42 ms, steps of 0.01 ms.
+pub const ROOMEQ_DELAY_MAX_MS: f32 = 42.0;
+pub const ROOMEQ_DELAY_STEP_MS: f32 = 0.01;
+/// Wiki delay is `int*100` over 0.00–42.5 ms, so one raw count is 0.1 ms.
+/// The crate stores `delay_s = raw * 0.001`, therefore `delay_ms = delay_s * 100`.
+pub const ROOMEQ_DELAY_MS_PER_S: f32 = 100.0;
+
+pub fn room_eq_delay_ms(delay_s: f32) -> f32 {
+    delay_s * ROOMEQ_DELAY_MS_PER_S
+}
+
+pub fn room_eq_delay_s_from_ms(delay_ms: f32) -> f32 {
+    delay_ms / ROOMEQ_DELAY_MS_PER_S
 }
 
 pub fn room_eq_from_snapshot(snap: &UcxiiState) -> RoomEqLive {
@@ -2396,7 +2399,12 @@ fn room_eq_scaled_raw(ctl: Control, raw: i16) -> f32 {
 }
 
 pub fn clamp_room_eq_channel(mut live: RoomEqChannelLive) -> RoomEqChannelLive {
-    live.delay_s = snap_f32(live.delay_s, 0.0, 0.425, 0.001);
+    live.delay_s = snap_f32(
+        live.delay_s,
+        0.0,
+        room_eq_delay_s_from_ms(ROOMEQ_DELAY_MAX_MS),
+        0.001,
+    );
     for (index, band) in live.bands.iter_mut().enumerate() {
         if room_eq_band_has_type(index) {
             band.kind = band.kind.clamp(0, 3);
@@ -2648,12 +2656,14 @@ pub fn submix_slot_for_output(output: u8) -> usize {
 mod tests {
     use super::{
         apply_mix_writes_locally, apply_saved_routing, apply_write, apply_writes_locally,
-        capture_routing, clock_hardware_from_snapshot, coalesce_writes, control_room_from_snapshot,
-        live_from_snapshot, main_out_index, main_out_labels, main_out_value, record_mix_writes,
-        reverb_echo_from_snapshot, room_eq_from_snapshot, room_eq_restore, saved_from_room_eq,
+        capture_routing, clamp_room_eq_channel, clock_hardware_from_snapshot, coalesce_writes,
+        control_room_from_snapshot, live_from_snapshot, main_out_index, main_out_labels,
+        main_out_value, record_mix_writes, reverb_echo_from_snapshot, room_eq_delay_ms,
+        room_eq_delay_s_from_ms, room_eq_from_snapshot, room_eq_restore, saved_from_room_eq,
         submix_labels, submix_output_index, submix_slot_for_output, writes_for_clock_hardware,
         writes_for_control_room, writes_for_edit, writes_for_reverb_echo, writes_for_room_eq,
-        ClockHardwareLive, ControlRoomLive, ReverbEchoLive, RoomEqLive, RowKind, WriteOp,
+        ClockHardwareLive, ControlRoomLive, ReverbEchoLive, RoomEqChannelLive, RoomEqLive, RowKind,
+        WriteOp,
     };
     use crate::config::{MixerConfig, SavedRouting, SavedSend};
     use rme_ucxii::map::mix_level_reg;
@@ -3886,6 +3896,18 @@ mod tests {
         assert!((painted.outputs[2].bands[0].gain_db + 3.0).abs() < 1e-5);
         assert_eq!(writes.len(), 2);
         let _ = RoomEqLive::default();
+    }
+
+    #[test]
+    fn room_eq_delay_slider_maps_ms_onto_crate_float() {
+        assert!((room_eq_delay_ms(0.012) - 1.2).abs() < 1e-5);
+        assert!((room_eq_delay_s_from_ms(42.0) - 0.42).abs() < 1e-5);
+        let mut live = RoomEqChannelLive::default();
+        live.delay_s = 0.425;
+        let clamped = clamp_room_eq_channel(live);
+        assert!((clamped.delay_s - 0.42).abs() < 1e-5);
+        let raw = rme_ucxii::to_fixed(room_eq_delay_s_from_ms(12.0), 0.001);
+        assert_eq!(raw, 120);
     }
 
     #[test]

@@ -396,8 +396,11 @@ dump is any other value. The crate snapshot still exposes the raw register;
 looks on.
 
 Wiki delay scale is `int*100, 0.00ms–42.5ms`. The crate and oscmix use scale
-`0.001` with max 425 (0.425 s). The User's Guide says 0…42 ms. Raw delay
-`250` was observed; which unit the card means was not independently measured.
+`0.001` with max 425 (0.425 s). The User's Guide says 0…42 ms in steps of
+0.01 ms. The mixer delay slider uses 0.00…42.00 ms and maps
+`delay_ms = delay_s * 100`, so a write still uses the crate float
+`delay_s = raw * 0.001`. Raw delay `250` was observed; which unit the card
+means was not independently measured.
 
 ### Control Room
 

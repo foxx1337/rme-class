@@ -19,7 +19,7 @@ cargo run -p rme-class
 cargo run -p rme-class -- --mixer
 ```
 
-A right-hand panel holds MIDI, Clock, Hardware, Reverb, Echo, Control Room, and Room EQ.
+A right-hand panel holds MIDI, Clock, Hardware, Reverb, Echo, and Control Room.
 Each of those sections is collapsible. The header keeps the muted section
 title and adds a chevron. Closed, only the header row remains. Open, the
 same controls appear under it. Several sections can stay open. All sections
@@ -68,11 +68,18 @@ Recall each have a slider and a 60 px numeric box. Wheel over the slider
 still updates the value and the box while the box has focus. These
 controls follow the card after refresh.
 
-Room EQ sits under Control Room. The UCX II has 9 Room EQ bands on
-hardware outputs. The crate maps all 20 outputs. The User's Guide says
-Room EQ is output-only and that at most 16 channels or 8 stereo pairs
-can run at once. The mixer follows the crate map. Pick an output by its
-device name. Enable, Delay 0.000…0.425 s, and bands 1…9 follow the card.
+Room EQ is output-only. Each output strip has an `R` button after
+Settings, EQ, and D. The tooltip is `Room Equalizer`. Input and playback
+strips have no `R` button. Clicking `R` opens a pop-out with the Room EQ
+enable, a 9-band graph, the same band controls as before, and a Delay
+slider under the bands. Delay is 0.00…42.00 ms in steps of 0.01 ms.
+The crate delay float stays `raw * 0.001`. Wiki delay is `raw * 0.1` ms,
+so the slider shows `delay_s * 100`. A write still goes through
+`RoomEqDelay` as that float. The register count is `round(delay_ms * 10)`,
+so the card step is 0.1 ms. The UCX II has 9 Room EQ bands on hardware
+outputs. The crate maps all 20 outputs. The User's Guide says Room EQ is
+output-only and that at most 16 channels or 8 stereo channels can run at
+once. The mixer follows the crate map and does not enforce that cap.
 Band 1 types are Peak, Low Shelf, High Pass, and Low Pass. Bands 8 and 9
 are Peak, High Shelf, Low Pass, and High Pass. Bands 2…7 are Peak. Each
 band has Gain −20.0…+20.0 dB, Freq 20…20000 Hz, and Q 0.4…9.9. Value
@@ -133,7 +140,7 @@ that space, the strips shrink further so they still fit. Strip text,
 padding, and internal gaps follow that strip scale, the same way card
 width does. Category labels and channel names stay on one line. Those rows do
 not scroll horizontally. The right-hand MIDI, Clock, Hardware, Reverb, Echo,
-Control Room, and Room EQ panel stays beside those rows. That panel scrolls vertically
+and Control Room panel stays beside those rows. That panel scrolls vertically
 and shows a vertical scroll bar. The default window is 1600×1320 so the title, Submix,
 and three strip rows, including Output, fit without vertical scroll.
 `ui-test` uses the same control scale against its 1480×760 design window.
@@ -385,11 +392,12 @@ A joined stereo pair is one strip:
 - The volume numeric box just below the slider. The box is 60 px wide so
   values such as `-50.0` fit.
 - Settings, EQ, and D stacked vertically just to the right of the slider.
-  The bottom of D aligns with the bottom of the vertical volume slider.
+  Output strips add `R` after D. The bottom of D, or of R on outputs,
+  aligns with the bottom of the vertical volume slider.
   The buttons sit as far from the right margin as `M` sits from the left
   margin. Settings uses `⚙` with tooltip `Settings`. EQ and D keep
-  tooltips `Equalizer` and `Dynamics`. Playback has Settings only, and
-  that button bottom aligns with the slider.
+  tooltips `Equalizer` and `Dynamics`. R uses tooltip `Room Equalizer`.
+  Playback has Settings only, and that button bottom aligns with the slider.
 
 Submix destination is one global application setting, with a single
 control. The wired mixer dropdown is 140 px wide at scale 1. Strips do not show a
@@ -403,7 +411,7 @@ again. Only the joined stereo strip shares those panels.
 
 Clicking a strip selects it. Mute dims the strip. Solo is UI-only.
 
-Settings, EQ, and D are exclusive on that strip. Opening one closes the
+Settings, EQ, D, and R are exclusive on that strip. Opening one closes the
 others on the same strip. Clicking the active button closes the enclosed
 panel. The panel sits immediately to the right of the strip. The EQ panel
 matches GTK oscmix: EQ enable, plot, and bands 1/2/3 with type, gain,

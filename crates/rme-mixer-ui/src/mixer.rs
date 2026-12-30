@@ -12,11 +12,11 @@ use rme_ucxii::{DeviceId, MeterDemand, UcxiiState};
 use crate::bind::{
     apply_writes_locally, capture_routing, category_for, clock_hardware_from_snapshot,
     control_room_from_snapshot, live_from_snapshot, main_out_labels, pair_names, record_mix_writes,
-    reverb_echo_from_snapshot, room_eq_from_snapshot, room_eq_output_labels, room_eq_restore,
-    saved_from_room_eq, submix_labels, writes_for_invalid_room_eq_enable,
-    submix_output_index, submix_slot_for_output, writes_for_clock_hardware,
-    writes_for_control_room, writes_for_edit, writes_for_reverb_echo, writes_for_room_eq,
-    ClockHardwareLive, ControlRoomLive, ReverbEchoLive, RoomEqLive, RowKind, WriteOp,
+    reverb_echo_from_snapshot, room_eq_from_snapshot, room_eq_restore, saved_from_room_eq,
+    submix_labels, submix_output_index, submix_slot_for_output, writes_for_clock_hardware,
+    writes_for_control_room, writes_for_edit, writes_for_invalid_room_eq_enable,
+    writes_for_reverb_echo, writes_for_room_eq, ClockHardwareLive, ControlRoomLive, ReverbEchoLive,
+    RoomEqLive, RowKind, WriteOp,
 };
 use crate::config::{load as load_config, save as save_config, MixerConfig};
 use crate::globals::{GlobalsPanel, GlobalsPanelEvent};
@@ -337,7 +337,6 @@ impl MixerApp {
         self.apply_clock_hardware(&snap, window, cx);
         self.apply_reverb_echo(&snap, window, cx);
         self.apply_control_room(&snap, window, cx);
-        self.apply_room_eq(&snap, window, cx);
         let submix = self.config.submix.min(19) as usize;
         let submix_stereo = snap.mix.output_stereo[submix] || snap.outputs[submix].stereo;
         for row in &mut self.strips {
@@ -378,6 +377,7 @@ impl MixerApp {
             });
             row.last = row.strip.read(cx).live(cx);
         }
+        self.apply_room_eq(&snap, window, cx);
         self.applying = false;
         self.pending_apply = false;
         self.refresh_meter_demand(cx);
@@ -397,6 +397,9 @@ impl MixerApp {
         let before = self.strips[index].last.clone();
         if matches!(event, ChannelStripEvent::Popout(_)) {
             self.refresh_meter_demand(cx);
+        }
+        if self.strips[index].row == RowKind::Output {
+            self.commit_room_eq_from_strips(cx);
         }
         if live == before {
             return;
@@ -476,12 +479,10 @@ impl MixerApp {
                 let live = self.globals.read(cx).live();
                 let fx = self.globals.read(cx).fx_live(cx);
                 let control_room = self.globals.read(cx).control_room_live(cx);
-                let room_eq = self.globals.read(cx).room_eq_live(cx);
                 let clock_changed = !live.same_controls(&self.clock_live);
                 let fx_changed = !fx.same_controls(&self.fx_live);
                 let control_room_changed = !control_room.same_controls(&self.control_room_live);
-                let room_eq_changed = !room_eq.same_controls(&self.room_eq_live);
-                if !clock_changed && !fx_changed && !control_room_changed && !room_eq_changed {
+                if !clock_changed && !fx_changed && !control_room_changed {
                     return;
                 }
                 let mut writes = Vec::new();
@@ -502,13 +503,6 @@ impl MixerApp {
                     ));
                     self.control_room_held = Some((control_room.clone(), Instant::now()));
                     self.control_room_live = control_room;
-                }
-                if room_eq_changed {
-                    writes.extend(writes_for_room_eq(&self.room_eq_live, &room_eq));
-                    self.room_eq_held = Some((room_eq.clone(), Instant::now()));
-                    self.room_eq_live = room_eq;
-                    self.config.room_eq = Some(saved_from_room_eq(&self.room_eq_live));
-                    self.persist_dirty = true;
                 }
                 if let Some(snap) = self.snapshot.as_mut() {
                     apply_writes_locally(snap, &writes);
@@ -606,10 +600,6 @@ impl MixerApp {
     }
 
     fn apply_room_eq(&mut self, snap: &UcxiiState, window: &mut Window, cx: &mut Context<Self>) {
-        let labels = room_eq_output_labels(Some(snap));
-        self.globals.update(cx, |panel, cx| {
-            panel.set_room_eq_labels(labels, window, cx);
-        });
         let (mut live, missing) = room_eq_restore(snap, self.config.room_eq.as_ref());
         if let Some((held, at)) = self.room_eq_held.clone() {
             if at.elapsed() < HOLD_LOCAL_EDIT && !live.same_controls(&held) {
@@ -618,7 +608,7 @@ impl MixerApp {
                 self.room_eq_held = None;
             }
         }
-        self.globals.read(cx).keep_dragged_room_eq(&mut live, cx);
+        self.keep_dragged_room_eq(&mut live, cx);
         if missing && self.room_eq_restore_pending && self.config.room_eq.is_some() {
             let dumped = room_eq_from_snapshot(snap);
             let mut writes = writes_for_room_eq(&dumped, &live);
@@ -638,12 +628,92 @@ impl MixerApp {
                 self.persist_dirty = true;
             }
         }
-        if live != self.room_eq_live {
-            self.globals.update(cx, |panel, cx| {
-                panel.apply_room_eq(&live, window, cx);
-            });
-            self.room_eq_live = live;
+        self.push_room_eq_to_strips(&live, window, cx);
+        self.room_eq_live = live;
+    }
+
+    fn keep_dragged_room_eq(&self, live: &mut RoomEqLive, cx: &App) {
+        for row in &self.strips {
+            if row.row != RowKind::Output {
+                continue;
+            }
+            let (stereo, left, right) = row.strip.read(cx).room_eq_channels(cx);
+            let mut next_stereo = stereo.clone();
+            let mut next_left = left.clone();
+            let mut next_right = right.clone();
+            row.strip.read(cx).keep_dragged_room_eq(
+                &mut next_stereo,
+                &mut next_left,
+                &mut next_right,
+                &stereo,
+                &left,
+                &right,
+                cx,
+            );
+            let out = row.pair * 2;
+            if row.strip.read(cx).live(cx).stereo {
+                live.outputs[out] = next_stereo.clone();
+                live.outputs[out + 1] = next_stereo;
+            } else {
+                live.outputs[out] = next_left;
+                live.outputs[out + 1] = next_right;
+            }
         }
+    }
+
+    fn room_eq_from_strips(&self, cx: &App) -> RoomEqLive {
+        let mut live = self.room_eq_live.clone();
+        for row in &self.strips {
+            if row.row != RowKind::Output {
+                continue;
+            }
+            let stereo = row.strip.read(cx).live(cx).stereo;
+            let (stereo_eq, left_eq, right_eq) = row.strip.read(cx).room_eq_channels(cx);
+            let out = row.pair * 2;
+            if stereo {
+                live.outputs[out] = stereo_eq.clone();
+                live.outputs[out + 1] = stereo_eq;
+            } else {
+                live.outputs[out] = left_eq;
+                live.outputs[out + 1] = right_eq;
+            }
+        }
+        live
+    }
+
+    fn push_room_eq_to_strips(
+        &mut self,
+        live: &RoomEqLive,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        for row in &self.strips {
+            if row.row != RowKind::Output {
+                continue;
+            }
+            let out = row.pair * 2;
+            let left = live.outputs[out].clone();
+            let right = live.outputs[out + 1].clone();
+            row.strip.update(cx, |strip, cx| {
+                strip.apply_room_eq(left.clone(), left, right, window, cx);
+            });
+        }
+    }
+
+    fn commit_room_eq_from_strips(&mut self, cx: &mut Context<Self>) {
+        let room_eq = self.room_eq_from_strips(cx);
+        if room_eq.same_controls(&self.room_eq_live) {
+            return;
+        }
+        let writes = writes_for_room_eq(&self.room_eq_live, &room_eq);
+        self.room_eq_held = Some((room_eq.clone(), Instant::now()));
+        self.room_eq_live = room_eq;
+        self.config.room_eq = Some(saved_from_room_eq(&self.room_eq_live));
+        self.persist_dirty = true;
+        if let Some(snap) = self.snapshot.as_mut() {
+            apply_writes_locally(snap, &writes);
+        }
+        self.host.send_writes(writes);
     }
 
     fn sync_midi_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -675,7 +745,6 @@ impl MixerApp {
     fn any_fader_dragging(&self, cx: &App) -> bool {
         self.globals.read(cx).fx_slider_dragging(cx)
             || self.globals.read(cx).control_room_slider_dragging(cx)
-            || self.globals.read(cx).room_eq_slider_dragging(cx)
             || self
                 .strips
                 .iter()

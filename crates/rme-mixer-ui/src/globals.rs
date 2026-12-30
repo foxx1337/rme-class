@@ -1,4 +1,4 @@
-//! Right-hand MIDI, clock, hardware, reverb, echo, control room, and Room EQ panel.
+//! Right-hand MIDI, clock, hardware, reverb, echo, and control room panel.
 
 use gpui_kit::component::accordion::Accordion;
 use gpui_kit::component::checkbox::Checkbox;
@@ -9,12 +9,11 @@ use gpui_kit::component::{ActiveTheme, IndexPath, Sizable as _};
 use gpui_kit::*;
 use rme_ucxii::DeviceId;
 
-use crate::bind::{ClockHardwareLive, ControlRoomLive, ReverbEchoLive, RoomEqLive};
+use crate::bind::{ClockHardwareLive, ControlRoomLive, ReverbEchoLive};
 use crate::config::RightPanelSections;
 use crate::control_room::{ControlRoomEvent, ControlRoomPanel};
 use crate::fx::{ReverbEchoEvent, ReverbEchoPanel};
 use crate::host::midi_port_label;
-use crate::room_eq::{RoomEqEvent, RoomEqPanel};
 use crate::scale::scaled_px;
 
 /// Fits the longest hardware label plus the chevron.
@@ -47,7 +46,6 @@ pub struct GlobalsPanel {
     lock_keys: Entity<SelectState<SearchableVec<&'static str>>>,
     fx: Entity<ReverbEchoPanel>,
     control_room: Entity<ControlRoomPanel>,
-    room_eq: Entity<RoomEqPanel>,
     midi_labels: Vec<String>,
     devices: Vec<DeviceId>,
     live: ClockHardwareLive,
@@ -71,7 +69,6 @@ impl GlobalsPanel {
         let lock_keys = select_static(LOCK_KEYS_LABELS, 0, window, cx);
         let fx = cx.new(|cx| ReverbEchoPanel::new(window, cx));
         let control_room = cx.new(|cx| ControlRoomPanel::new(window, cx));
-        let room_eq = cx.new(|cx| RoomEqPanel::new(window, cx));
 
         let mut subscriptions = Vec::new();
         subscriptions.push(cx.subscribe(&fx, |_, _, event, cx| {
@@ -80,10 +77,6 @@ impl GlobalsPanel {
         }));
         subscriptions.push(cx.subscribe(&control_room, |_, _, event, cx| {
             let ControlRoomEvent::Edited = event;
-            cx.emit(GlobalsPanelEvent::Edited);
-        }));
-        subscriptions.push(cx.subscribe(&room_eq, |_, _, event, cx| {
-            let RoomEqEvent::Edited = event;
             cx.emit(GlobalsPanelEvent::Edited);
         }));
         subscriptions.push(cx.subscribe(&midi, |this, _, event, cx| {
@@ -149,7 +142,6 @@ impl GlobalsPanel {
             lock_keys,
             fx,
             control_room,
-            room_eq,
             midi_labels: Vec::new(),
             devices: Vec::new(),
             live: ClockHardwareLive::default(),
@@ -167,8 +159,6 @@ impl GlobalsPanel {
             self.fx
                 .update(cx, |panel, cx| panel.set_ui_scale(scale, cx));
             self.control_room
-                .update(cx, |panel, cx| panel.set_ui_scale(scale, cx));
-            self.room_eq
                 .update(cx, |panel, cx| panel.set_ui_scale(scale, cx));
             cx.notify();
         }
@@ -202,41 +192,6 @@ impl GlobalsPanel {
     pub fn keep_dragged_control_room(&self, live: &mut ControlRoomLive, cx: &App) {
         let current = self.control_room.read(cx).live();
         self.control_room.read(cx).keep_dragged(live, &current);
-    }
-
-    pub fn room_eq_live(&self, cx: &App) -> RoomEqLive {
-        self.room_eq.read(cx).live()
-    }
-
-    pub fn room_eq_slider_dragging(&self, cx: &App) -> bool {
-        self.room_eq.read(cx).slider_dragging()
-    }
-
-    pub fn keep_dragged_room_eq(&self, live: &mut RoomEqLive, cx: &App) {
-        let current = self.room_eq.read(cx).live();
-        self.room_eq.read(cx).keep_dragged(live, &current);
-    }
-
-    pub fn set_room_eq_labels(
-        &mut self,
-        labels: Vec<String>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.room_eq.update(cx, |panel, cx| {
-            panel.set_output_labels(labels, window, cx);
-        });
-    }
-
-    pub fn apply_room_eq(
-        &mut self,
-        live: &RoomEqLive,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.room_eq.update(cx, |panel, cx| {
-            panel.apply_live(live, window, cx);
-        });
     }
 
     pub fn main_out_labels(&self, cx: &App) -> Vec<String> {
@@ -379,9 +334,6 @@ impl Render for GlobalsPanel {
             .update(cx, |panel, cx| panel.echo_body(cx).into_any_element());
         let control_room = self
             .control_room
-            .update(cx, |panel, cx| panel.body(cx).into_any_element());
-        let room_eq = self
-            .room_eq
             .update(cx, |panel, cx| panel.body(cx).into_any_element());
         div()
             .id("globals-panel-frame")
@@ -530,11 +482,6 @@ impl Render for GlobalsPanel {
                                 item.title(section_title("Control Room", muted))
                                     .open(open.control_room)
                                     .child(control_room)
-                            })
-                            .item(|item| {
-                                item.title(section_title("Room EQ", muted))
-                                    .open(open.room_eq)
-                                    .child(room_eq)
                             })
                             .on_toggle_click(cx.listener(|this, open: &[usize], _, cx| {
                                 this.open = RightPanelSections::from_open_indices(open);
