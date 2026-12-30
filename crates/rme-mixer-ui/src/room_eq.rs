@@ -18,14 +18,14 @@ use crate::eq::plot_freq_labels;
 use crate::fader::{VolumeFader, VolumeFaderEvent};
 use crate::scale::scaled_px;
 
-const BOX_WIDTH: Pixels = px(52.);
+const BOX_WIDTH: Pixels = px(60.);
 const DELAY_SLIDER_WIDTH: Pixels = px(220.);
 const DELAY_BOX_WIDTH: Pixels = px(60.);
 const BOX_GAP: Pixels = px(6.);
 const TYPE_MENU_WIDTH: Pixels = px(120.);
 const TYPE_WIDTH: Pixels = px(44.);
 const LABEL_WIDTH: Pixels = px(36.);
-const BAND_WIDTH: Pixels = px(60.);
+const BAND_WIDTH: Pixels = px(68.);
 const PLOT_HEIGHT: Pixels = px(72.);
 const GAIN_FADER_HEIGHT: Pixels = px(56.);
 

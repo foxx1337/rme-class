@@ -38,7 +38,7 @@ const POPOUT_GAP: f32 = 8.0;
 const SETTINGS_POPOUT_WIDTH: f32 = 180.0;
 const DYNAMICS_POPOUT_WIDTH: f32 = 300.0;
 const EQ_POPOUT_WIDTH: f32 = 360.0;
-const ROOM_EQ_POPOUT_WIDTH: f32 = 620.0;
+const ROOM_EQ_POPOUT_WIDTH: f32 = 700.0;
 
 /// UCX II strip category. Flags follow `rme-ucxii` channel tables.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
