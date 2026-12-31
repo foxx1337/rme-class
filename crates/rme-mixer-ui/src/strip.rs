@@ -904,6 +904,15 @@ impl ChannelStrip {
             ),
         };
         let (mute, solo, selected, popout, settings, eq, dynamics, room_eq, pan) = chrome_snapshot;
+        let chrome = match side {
+            StripSide::Stereo => &self.stereo,
+            StripSide::Left => &self.left,
+            StripSide::Right => &self.right,
+        };
+        let eq_on = chrome.eq_values(cx).eq;
+        let dynamics_on = chrome.dynamics_values(cx).dynamics;
+        let room_eq_on = chrome.room_eq_values(cx).enabled;
+        let success = theme.success;
 
         let popout_buttons = div()
             .flex()
@@ -925,7 +934,9 @@ impl ChannelStrip {
                     })),
             )
             .when(category.has_eq_dyn(), |this| {
-                this.child(
+                this.child(enable_mark(
+                    eq_on,
+                    success,
                     Button::new(ids.eq.clone())
                         .small()
                         .compact()
@@ -939,8 +950,10 @@ impl ChannelStrip {
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.toggle_popout(side, PopoutKind::Eq, window, cx);
                         })),
-                )
-                .child(
+                ))
+                .child(enable_mark(
+                    dynamics_on,
+                    success,
                     Button::new(ids.dynamics.clone())
                         .small()
                         .compact()
@@ -954,10 +967,12 @@ impl ChannelStrip {
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.toggle_popout(side, PopoutKind::Dynamics, window, cx);
                         })),
-                )
+                ))
             })
             .when(category.has_room_eq(), |this| {
-                this.child(
+                this.child(enable_mark(
+                    room_eq_on,
+                    success,
                     Button::new(ids.room_eq.clone())
                         .small()
                         .compact()
@@ -971,7 +986,7 @@ impl ChannelStrip {
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.toggle_popout(side, PopoutKind::RoomEq, window, cx);
                         })),
-                )
+                ))
             });
 
         let (stereo_checked, meters, fader) = match side {
@@ -1370,6 +1385,12 @@ impl ChannelStrip {
             }
         }
     }
+}
+
+fn enable_mark(active: bool, success: Hsla, button: Button) -> impl IntoElement {
+    div()
+        .when(active, |this| this.border_b_2().border_color(success))
+        .child(button)
 }
 
 fn popout_width(kind: PopoutKind) -> f32 {
