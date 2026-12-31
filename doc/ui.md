@@ -36,7 +36,13 @@ node. Connection status stays on the title row. The mixer retries the
 chosen port after disconnect. On disconnect the mixer drops that session.
 While the card is gone it waits until discovery lists that same UCX II
 again, then opens a new session, refreshes, and writes saved routing,
-the same way process start does.
+the same way process start does. At startup the window paints the
+saved `ui.toml` values immediately and keeps every control disabled
+until the card dump is complete, including the late Room EQ read at
+`0x35D0`. The first paint does not wait on that register. If `0x35D0`
+never arrives, the existing 5 s refresh timeout still unlocks the
+controls and the saved Room EQ stays. Playback mix is not in the dump,
+so those faders keep the saved levels.
 
 Clock shows Source, a read-only Sample Rate, and W. Clock Out, Single,
 and Term. Hardware shows Optical Out, SPDIF Out, read-only CC Mode,

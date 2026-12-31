@@ -33,6 +33,7 @@ pub struct BalanceControl {
     label: SharedString,
     value: i16,
     dragging: bool,
+    disabled: bool,
     ui_scale: f32,
     track_bounds: Option<Bounds<Pixels>>,
     focus_handle: FocusHandle,
@@ -47,6 +48,7 @@ impl BalanceControl {
             label: "Balance".into(),
             value: clamp_balance(value),
             dragging: false,
+            disabled: false,
             ui_scale: 1.0,
             track_bounds: None,
             focus_handle: cx.focus_handle().tab_stop(true),
@@ -70,6 +72,16 @@ impl BalanceControl {
     pub fn set_ui_scale(&mut self, scale: f32, _cx: &mut Context<Self>) {
         if (self.ui_scale - scale).abs() > f32::EPSILON {
             self.ui_scale = scale;
+        }
+    }
+
+    pub fn set_disabled(&mut self, disabled: bool, cx: &mut Context<Self>) {
+        if self.disabled != disabled {
+            self.disabled = disabled;
+            if disabled {
+                self.dragging = false;
+            }
+            cx.notify();
         }
     }
 
@@ -102,6 +114,9 @@ impl BalanceControl {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.disabled {
+            return;
+        }
         self.focus_handle.focus(window, cx);
         if event.click_count >= 2 {
             self.dragging = false;
@@ -123,7 +138,7 @@ impl BalanceControl {
     }
 
     fn on_key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
-        if event.keystroke.modifiers.modified() {
+        if self.disabled || event.keystroke.modifiers.modified() {
             return;
         }
         let next = match event.keystroke.key.as_str() {
@@ -139,6 +154,9 @@ impl BalanceControl {
     }
 
     fn on_scroll(&mut self, event: &ScrollEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if self.disabled {
+            return;
+        }
         let delta = event.delta.pixel_delta(px(20.));
         // Linux turns Shift+wheel into a horizontal scroll.
         let axis = if delta.y != px(0.) { delta.y } else { delta.x };
@@ -174,6 +192,7 @@ impl Render for BalanceControl {
             .flex_col()
             .items_center()
             .gap(scaled(GAP_1, scale))
+            .when(self.disabled, |this| this.opacity(0.55))
             .on_scroll(cx.listener(Self::on_scroll))
             .child(
                 div()

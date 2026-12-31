@@ -76,6 +76,7 @@ pub struct VolumePair {
     right: Entity<VolumeFader>,
     balance: Entity<BalanceControl>,
     chrome: bool,
+    disabled: bool,
     ui_scale: f32,
     _subscriptions: Vec<Subscription>,
 }
@@ -156,6 +157,7 @@ impl VolumePair {
             right,
             balance,
             chrome: true,
+            disabled: false,
             ui_scale: 1.0,
             _subscriptions: subscriptions,
         }
@@ -197,6 +199,22 @@ impl VolumePair {
         }
         self.peak_l = left_db;
         self.peak_r = right_db;
+        cx.notify();
+    }
+
+    pub fn set_disabled(&mut self, disabled: bool, cx: &mut Context<Self>) {
+        if self.disabled == disabled {
+            return;
+        }
+        self.disabled = disabled;
+        self.linked
+            .update(cx, |fader, cx| fader.set_disabled(disabled, cx));
+        self.left
+            .update(cx, |fader, cx| fader.set_disabled(disabled, cx));
+        self.right
+            .update(cx, |fader, cx| fader.set_disabled(disabled, cx));
+        self.balance
+            .update(cx, |balance, cx| balance.set_disabled(disabled, cx));
         cx.notify();
     }
 

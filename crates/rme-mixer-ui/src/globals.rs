@@ -5,7 +5,8 @@ use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::label::Label;
 use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
 use gpui_kit::component::select::{SearchableVec, Select, SelectEvent, SelectState};
-use gpui_kit::component::{ActiveTheme, IndexPath, Sizable as _};
+use gpui_kit::component::{ActiveTheme, Disableable as _, IndexPath, Sizable as _};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use rme_ucxii::DeviceId;
 
@@ -51,6 +52,7 @@ pub struct GlobalsPanel {
     live: ClockHardwareLive,
     open: RightPanelSections,
     applying: bool,
+    locked: bool,
     ui_scale: f32,
     scroll: ScrollHandle,
     _subscriptions: Vec<Subscription>,
@@ -147,9 +149,17 @@ impl GlobalsPanel {
             live: ClockHardwareLive::default(),
             open,
             applying: false,
+            locked: false,
             ui_scale: 1.0,
             scroll: ScrollHandle::new(),
             _subscriptions: subscriptions,
+        }
+    }
+
+    pub fn set_locked(&mut self, locked: bool, cx: &mut Context<Self>) {
+        if self.locked != locked {
+            self.locked = locked;
+            cx.notify();
         }
     }
 
@@ -371,6 +381,7 @@ impl Render for GlobalsPanel {
                                         "Port",
                                         Select::new(&self.midi)
                                             .small()
+                                            .disabled(self.locked)
                                             .menu_width(scaled_px(DROPDOWN_WIDTH, scale)),
                                         scale,
                                     ))
@@ -384,6 +395,7 @@ impl Render for GlobalsPanel {
                                                 "Source",
                                                 Select::new(&self.clock_source)
                                                     .small()
+                                                    .disabled(self.locked)
                                                     .menu_width(scaled_px(DROPDOWN_WIDTH, scale)),
                                                 scale,
                                             ))
@@ -420,6 +432,7 @@ impl Render for GlobalsPanel {
                                                 "Optical Out",
                                                 Select::new(&self.optical_out)
                                                     .small()
+                                                    .disabled(self.locked)
                                                     .menu_width(scaled_px(DROPDOWN_WIDTH, scale)),
                                                 scale,
                                             ))
@@ -427,6 +440,7 @@ impl Render for GlobalsPanel {
                                                 "SPDIF Out",
                                                 Select::new(&self.spdif_out)
                                                     .small()
+                                                    .disabled(self.locked)
                                                     .menu_width(scaled_px(DROPDOWN_WIDTH, scale)),
                                                 scale,
                                             ))
@@ -435,6 +449,7 @@ impl Render for GlobalsPanel {
                                                 "CC Mix",
                                                 Select::new(&self.cc_mix)
                                                     .small()
+                                                    .disabled(self.locked)
                                                     .menu_width(scaled_px(DROPDOWN_WIDTH, scale)),
                                                 scale,
                                             ))
@@ -449,6 +464,7 @@ impl Render for GlobalsPanel {
                                                 "Standalone ARC",
                                                 Select::new(&self.standalone_arc)
                                                     .small()
+                                                    .disabled(self.locked)
                                                     .menu_width(scaled_px(DROPDOWN_WIDTH, scale)),
                                                 scale,
                                             ))
@@ -456,6 +472,7 @@ impl Render for GlobalsPanel {
                                                 "Lock Keys",
                                                 Select::new(&self.lock_keys)
                                                     .small()
+                                                    .disabled(self.locked)
                                                     .menu_width(scaled_px(DROPDOWN_WIDTH, scale)),
                                                 scale,
                                             ))
@@ -490,6 +507,15 @@ impl Render for GlobalsPanel {
                             })),
                     ),
             )
+            .when(self.locked, |this| {
+                this.child(
+                    div()
+                        .id("globals-startup-lock")
+                        .absolute()
+                        .inset_0()
+                        .occlude(),
+                )
+            })
             .child(
                 div()
                     .absolute()
@@ -545,7 +571,11 @@ fn flag(
         .small()
         .label(label)
         .checked(checked)
+        .disabled(cx.entity().read(cx).locked)
         .on_change(cx.listener(move |this, on: &bool, _, cx| {
+            if this.locked {
+                return;
+            }
             this.toggle(field, *on, cx);
         }))
 }

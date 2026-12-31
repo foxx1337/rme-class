@@ -5,18 +5,20 @@ use std::time::{Duration, Instant};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::label::Label;
 use gpui_kit::component::select::{SearchableVec, Select, SelectEvent, SelectState};
-use gpui_kit::component::{ActiveTheme, IndexPath, Sizable as _, Theme, ThemeMode};
+use gpui_kit::component::{
+    ActiveTheme, Disableable as _, IndexPath, Sizable as _, Theme, ThemeMode,
+};
 use gpui_kit::*;
 use rme_ucxii::{DeviceId, MeterDemand, UcxiiState};
 
 use crate::bind::{
     apply_writes_locally, capture_routing, category_for, clock_hardware_from_snapshot,
-    control_room_from_snapshot, live_from_snapshot, main_out_labels, pair_names, record_mix_writes,
-    reverb_echo_from_snapshot, room_eq_from_snapshot, room_eq_restore, saved_from_room_eq,
-    submix_labels, submix_output_index, submix_slot_for_output, writes_for_clock_hardware,
-    writes_for_control_room, writes_for_edit, writes_for_invalid_room_eq_enable,
-    writes_for_reverb_echo, writes_for_room_eq, ClockHardwareLive, ControlRoomLive, ReverbEchoLive,
-    RoomEqLive, RowKind, WriteOp,
+    control_room_from_snapshot, keep_saved_playback_mix, live_from_config, live_from_snapshot,
+    main_out_labels, pair_names, record_mix_writes, reverb_echo_from_snapshot,
+    room_eq_from_snapshot, room_eq_restore, saved_from_room_eq, submix_labels, submix_output_index,
+    submix_slot_for_output, writes_for_clock_hardware, writes_for_control_room, writes_for_edit,
+    writes_for_invalid_room_eq_enable, writes_for_reverb_echo, writes_for_room_eq,
+    ClockHardwareLive, ControlRoomLive, ReverbEchoLive, RoomEqLive, RowKind, WriteOp,
 };
 use crate::config::{load as load_config, save as save_config, MixerConfig};
 use crate::globals::{GlobalsPanel, GlobalsPanelEvent};
@@ -77,6 +79,7 @@ pub struct MixerApp {
     pending_window_bounds: Option<(f32, f32, f32, f32)>,
     window_bounds_changed_at: Option<Instant>,
     strip_scale_cache: Option<StripScaleCache>,
+    controls_ready: bool,
     _subscriptions: Vec<Subscription>,
     _poll: Task<()>,
 }
@@ -89,24 +92,30 @@ impl MixerApp {
         for row in [RowKind::Input, RowKind::Playback, RowKind::Output] {
             for pair in 0..row.pair_count() {
                 let (left, right) = pair_names(row, pair, None);
-                let stereo = match row {
-                    RowKind::Input => config.input_stereo[pair],
-                    RowKind::Playback => config.playback_stereo[pair],
-                    RowKind::Output => config.output_stereo[pair],
-                };
                 let category = category_for(row, pair);
                 let id = format!("{row:?}-{pair}");
+                let live = live_from_config(row, pair, &config);
                 let strip = cx.new(|cx| {
-                    ChannelStrip::new(id, category, left, right, stereo, 0.0, 0.0, window, cx)
+                    let mut strip = ChannelStrip::new(
+                        id,
+                        category,
+                        left,
+                        right,
+                        live.stereo,
+                        live.left_db,
+                        live.right_db,
+                        window,
+                        cx,
+                    );
+                    strip.apply_live(&live, window, cx);
+                    strip.set_interactive(false, cx);
+                    strip
                 });
                 strips.push(RowStrip {
                     row,
                     pair,
                     strip,
-                    last: StripLive {
-                        stereo,
-                        ..StripLive::default()
-                    },
+                    last: live,
                     held: None,
                 });
             }
@@ -124,6 +133,9 @@ impl MixerApp {
         });
         let submix_observe = cx.subscribe(&submix, |this, _, event, cx| {
             let SelectEvent::Confirm(value) = event;
+            if !this.controls_ready {
+                return;
+            }
             if let Some(name) = value {
                 if let Some(index) = submix_labels().iter().position(|label| label == name) {
                     this.config.submix = submix_output_index(index);
@@ -135,7 +147,11 @@ impl MixerApp {
             cx.notify();
         });
 
-        let globals = cx.new(|cx| GlobalsPanel::new(config.right_panel, window, cx));
+        let globals = cx.new(|cx| {
+            let mut panel = GlobalsPanel::new(config.right_panel, window, cx);
+            panel.set_locked(true, cx);
+            panel
+        });
         let globals_observe = cx.subscribe(&globals, |this, _, event, cx| {
             this.on_globals_event(event, cx);
         });
@@ -157,6 +173,19 @@ impl MixerApp {
             .as_ref()
             .and_then(|routing| routing.playback_sends())
             .is_some();
+        let room_eq_live = room_eq_restore(&UcxiiState::new(), config.room_eq.as_ref()).0;
+        for row in &strips {
+            if row.row != RowKind::Output {
+                continue;
+            }
+            let out = row.pair * 2;
+            let left = room_eq_live.outputs[out].clone();
+            let right = room_eq_live.outputs[out + 1].clone();
+            row.strip.update(cx, |strip, cx| {
+                strip.apply_room_eq(left.clone(), left, right, window, cx);
+            });
+        }
+
         let host = SessionHost::start(config.clone());
         host.set_meter_demand(MeterDemand {
             channel_meters: true,
@@ -188,7 +217,7 @@ impl MixerApp {
             fx_held: None,
             control_room_live: ControlRoomLive::default(),
             control_room_held: None,
-            room_eq_live: RoomEqLive::default(),
+            room_eq_live,
             room_eq_held: None,
             room_eq_restore_pending: true,
             applying: false,
@@ -199,6 +228,7 @@ impl MixerApp {
             pending_window_bounds: None,
             window_bounds_changed_at: None,
             strip_scale_cache: None,
+            controls_ready: false,
             _subscriptions: subscriptions,
             _poll: poll,
         }
@@ -210,6 +240,12 @@ impl MixerApp {
         for event in self.host.poll() {
             match event {
                 HostEvent::Status(status) => {
+                    if status.starts_with("Disconnected")
+                        || status.starts_with("Looking")
+                        || status.starts_with("Reconnecting")
+                    {
+                        self.set_controls_ready(false, cx);
+                    }
                     self.status = status.into();
                     needs_frame = true;
                 }
@@ -234,8 +270,14 @@ impl MixerApp {
                     if !self.any_fader_dragging(cx) {
                         self.remember_routing(&snap);
                     }
+                    let connected = snap.connected;
                     self.snapshot = Some(*snap);
                     self.pending_apply = true;
+                    if connected {
+                        self.controls_ready = true;
+                    } else {
+                        self.controls_ready = false;
+                    }
                     meters = None;
                     needs_frame = true;
                 }
@@ -346,6 +388,9 @@ impl MixerApp {
                 });
             }
             let mut live = live_from_snapshot(row.row, row.pair, &snap, &self.config);
+            if row.row == RowKind::Playback {
+                keep_saved_playback_mix(&mut live, row.pair, &self.config);
+            }
             if let Some((held, at)) = row.held.clone() {
                 if at.elapsed() < HOLD_LOCAL_EDIT && !live.same_controls(&held) {
                     let peak_l = live.peak_l;
@@ -378,13 +423,24 @@ impl MixerApp {
             row.last = row.strip.read(cx).live(cx);
         }
         self.apply_room_eq(&snap, window, cx);
+        self.set_controls_ready(self.controls_ready && snap.connected, cx);
         self.applying = false;
         self.pending_apply = false;
         self.refresh_meter_demand(cx);
     }
 
+    fn set_controls_ready(&mut self, ready: bool, cx: &mut Context<Self>) {
+        self.controls_ready = ready;
+        for row in &self.strips {
+            row.strip
+                .update(cx, |strip, cx| strip.set_interactive(ready, cx));
+        }
+        self.globals
+            .update(cx, |panel, cx| panel.set_locked(!ready, cx));
+    }
+
     fn on_strip_event(&mut self, index: usize, event: &ChannelStripEvent, cx: &mut Context<Self>) {
-        if self.applying {
+        if self.applying || !self.controls_ready {
             return;
         }
         if !matches!(
@@ -444,7 +500,7 @@ impl MixerApp {
     }
 
     fn on_globals_event(&mut self, event: &GlobalsPanelEvent, cx: &mut Context<Self>) {
-        if self.applying {
+        if self.applying || !self.controls_ready {
             return;
         }
         match event {
@@ -900,7 +956,11 @@ impl Render for MixerApp {
                                     .small()
                                     .label("Dark")
                                     .checked(self.config.dark)
+                                    .disabled(!self.controls_ready)
                                     .on_change(cx.listener(|this, checked: &bool, window, cx| {
+                                        if !this.controls_ready {
+                                            return;
+                                        }
                                         this.config.dark = *checked;
                                         apply_theme(this.config.dark, window, cx);
                                         this.flush_config();
@@ -918,6 +978,7 @@ impl Render for MixerApp {
                                 div().w(scaled_px(SUBMIX_WIDTH, scale)).child(
                                     Select::new(&self.submix)
                                         .small()
+                                        .disabled(!self.controls_ready)
                                         .menu_width(scaled_px(SUBMIX_WIDTH, scale)),
                                 ),
                             ),

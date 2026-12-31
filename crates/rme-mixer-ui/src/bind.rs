@@ -177,6 +177,119 @@ pub fn live_from_snapshot(
     live
 }
 
+/// Paint strips from `ui.toml` before the card dump arrives.
+pub fn live_from_config(row: RowKind, pair: usize, config: &MixerConfig) -> StripLive {
+    let left = pair * 2;
+    let right = left + 1;
+    let submix = config.submix.min((OUTPUTS - 1) as u8) as usize;
+    let mut live = StripLive {
+        stereo: match row {
+            RowKind::Input => config.input_stereo[pair],
+            RowKind::Playback => config.playback_stereo[pair],
+            RowKind::Output => config.output_stereo[pair],
+        },
+        ..StripLive::default()
+    };
+    match row {
+        RowKind::Input => {
+            live.solo_l = config.input_solo[left];
+            live.solo_r = config.input_solo[right];
+            apply_saved_send(
+                &mut live,
+                config
+                    .routing
+                    .as_ref()
+                    .and_then(|routing| routing.input_sends()),
+                submix,
+                left,
+                right,
+            );
+        }
+        RowKind::Playback => {
+            live.mute_l = config.playback_mute[left];
+            live.mute_r = config.playback_mute[right];
+            live.solo_l = config.playback_solo[left];
+            live.solo_r = config.playback_solo[right];
+            apply_saved_send(
+                &mut live,
+                config
+                    .routing
+                    .as_ref()
+                    .and_then(|routing| routing.playback_sends()),
+                submix,
+                left,
+                right,
+            );
+            live.settings_stereo = playback_settings_from_config(config, left, right);
+            live.settings_l = playback_settings_from_config(config, left, left);
+            live.settings_r = playback_settings_from_config(config, right, right);
+        }
+        RowKind::Output => {
+            live.mute_l = config.output_mute[left];
+            live.mute_r = config.output_mute[right];
+            live.solo_l = config.output_solo[left];
+            live.solo_r = config.output_solo[right];
+            live.left_db = if live.mute_l {
+                MIX_NEG_INF_DB
+            } else {
+                config.output_unmute_db[left]
+            };
+            live.right_db = if live.mute_r {
+                MIX_NEG_INF_DB
+            } else {
+                config.output_unmute_db[right]
+            };
+        }
+    }
+    live
+}
+
+/// The card does not return playback mix. Keep the saved send on the faders.
+pub fn keep_saved_playback_mix(live: &mut StripLive, pair: usize, config: &MixerConfig) {
+    let left = pair * 2;
+    let right = left + 1;
+    let submix = config.submix.min((OUTPUTS - 1) as u8) as usize;
+    apply_saved_send(
+        live,
+        config
+            .routing
+            .as_ref()
+            .and_then(|routing| routing.playback_sends()),
+        submix,
+        left,
+        right,
+    );
+}
+
+fn apply_saved_send(
+    live: &mut StripLive,
+    table: Option<&[Vec<crate::config::SavedSend>]>,
+    submix: usize,
+    left: usize,
+    right: usize,
+) {
+    let Some(table) = table else {
+        return;
+    };
+    live.left_db = table[submix][left].db;
+    live.right_db = table[submix][right].db;
+    live.balance = table[submix][left].pan;
+}
+
+fn playback_settings_from_config(
+    config: &MixerConfig,
+    left: usize,
+    right: usize,
+) -> SettingsValues {
+    SettingsValues {
+        fx_db: config.playback_fx_db[left],
+        phase_l: config.playback_phase[left],
+        phase_r: config.playback_phase[right],
+        ms_proc: config.playback_ms_proc[left / 2],
+        ..SettingsValues::default()
+    }
+}
+
 fn input_settings(
     left: &rme_ucxii::InputStrip,
     right: &rme_ucxii::InputStrip,
@@ -2660,10 +2773,11 @@ mod tests {
     use super::{
         apply_mix_writes_locally, apply_saved_routing, apply_write, apply_writes_locally,
         capture_routing, clamp_room_eq_channel, clock_hardware_from_snapshot, coalesce_writes,
-        control_room_from_snapshot, live_from_snapshot, main_out_index, main_out_labels,
-        main_out_value, record_mix_writes, reverb_echo_from_snapshot, room_eq_delay_ms,
-        room_eq_delay_s_from_ms, room_eq_from_snapshot, room_eq_restore, saved_from_room_eq,
-        submix_labels, submix_output_index, submix_slot_for_output, writes_for_clock_hardware,
+        control_room_from_snapshot, keep_saved_playback_mix, live_from_config, live_from_snapshot,
+        main_out_index, main_out_labels, main_out_value, record_mix_writes,
+        reverb_echo_from_snapshot, room_eq_delay_ms, room_eq_delay_s_from_ms,
+        room_eq_from_snapshot, room_eq_restore, saved_from_room_eq, submix_labels,
+        submix_output_index, submix_slot_for_output, writes_for_clock_hardware,
         writes_for_control_room, writes_for_edit, writes_for_reverb_echo, writes_for_room_eq,
         ClockHardwareLive, ControlRoomLive, ReverbEchoLive, RoomEqChannelLive, RoomEqLive, RowKind,
         WriteOp,
@@ -3963,5 +4077,35 @@ mod tests {
         let (kept_off, missing_enable) = room_eq_restore(&invalid, Some(&saved_off));
         assert!(missing_enable);
         assert!(!kept_off.outputs[2].enabled);
+    }
+
+    #[test]
+    fn saved_playback_mix_paints_before_the_card_dump() {
+        let mut config = MixerConfig::default();
+        config.submix = 6;
+        let mut playback = vec![vec![SavedSend::default(); 20]; 20];
+        playback[6][0] = SavedSend {
+            db: -4.5,
+            pan: 10,
+            width: 100,
+        };
+        playback[6][1] = SavedSend {
+            db: -4.5,
+            pan: 10,
+            width: 100,
+        };
+        config.routing = Some(SavedRouting {
+            input: None,
+            playback: Some(playback),
+        });
+        let live = live_from_config(RowKind::Playback, 0, &config);
+        assert!((live.left_db + 4.5).abs() < 0.05);
+        assert_eq!(live.balance, 10);
+
+        let snap = UcxiiState::new();
+        let mut from_card = live_from_snapshot(RowKind::Playback, 0, &snap, &config);
+        keep_saved_playback_mix(&mut from_card, 0, &config);
+        assert!((from_card.left_db + 4.5).abs() < 0.05);
+        assert_eq!(from_card.balance, 10);
     }
 }

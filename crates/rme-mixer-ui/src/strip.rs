@@ -5,6 +5,7 @@ use gpui_kit::component::button::Button;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::Input;
 use gpui_kit::component::ActiveTheme;
+use gpui_kit::component::Disableable as _;
 use gpui_kit::component::Sizable as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -311,6 +312,7 @@ pub struct ChannelStrip {
     right_ids: CardIds,
     applying: bool,
     applying_scale: bool,
+    interactive: bool,
     ui_scale: f32,
     _subscriptions: Vec<Subscription>,
 }
@@ -381,15 +383,26 @@ impl ChannelStrip {
             right_ids,
             applying: false,
             applying_scale: false,
+            interactive: true,
             ui_scale: 1.0,
             _subscriptions: subscriptions,
         }
     }
 
     fn emit_edited(&mut self, cx: &mut Context<Self>) {
-        if !self.applying {
+        if !self.applying && self.interactive {
             cx.emit(ChannelStripEvent::Edited);
         }
+        cx.notify();
+    }
+
+    pub fn set_interactive(&mut self, interactive: bool, cx: &mut Context<Self>) {
+        if self.interactive == interactive {
+            return;
+        }
+        self.interactive = interactive;
+        self.pair
+            .update(cx, |pair, cx| pair.set_disabled(!interactive, cx));
         cx.notify();
     }
 
@@ -928,6 +941,7 @@ impl ChannelStrip {
                     .px(scaled(4.0, scale))
                     .label("⚙")
                     .tooltip("Settings")
+                    .disabled(!self.interactive)
                     .selected(popout == Some(PopoutKind::Settings))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.toggle_popout(side, PopoutKind::Settings, window, cx);
@@ -947,6 +961,7 @@ impl ChannelStrip {
                         .px(scaled(4.0, scale))
                         .label("EQ")
                         .tooltip("Equalizer")
+                        .disabled(!self.interactive)
                         .selected(popout == Some(PopoutKind::Eq))
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.toggle_popout(side, PopoutKind::Eq, window, cx);
@@ -965,6 +980,7 @@ impl ChannelStrip {
                         .px(scaled(4.0, scale))
                         .label("D")
                         .tooltip("Dynamics")
+                        .disabled(!self.interactive)
                         .selected(popout == Some(PopoutKind::Dynamics))
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.toggle_popout(side, PopoutKind::Dynamics, window, cx);
@@ -985,6 +1001,7 @@ impl ChannelStrip {
                         .px(scaled(4.0, scale))
                         .label("R")
                         .tooltip("Room Equalizer")
+                        .disabled(!self.interactive)
                         .selected(popout == Some(PopoutKind::RoomEq))
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.toggle_popout(side, PopoutKind::RoomEq, window, cx);
@@ -1046,8 +1063,9 @@ impl ChannelStrip {
                     .text_size(scaled(TEXT_SM, scale))
                     .label("Stereo")
                     .checked(stereo_checked)
+                    .disabled(!self.interactive)
                     .on_change(cx.listener(move |this, checked: &bool, window, cx| {
-                        if *checked != stereo_checked {
+                        if this.interactive && *checked != stereo_checked {
                             this.pair.update(cx, |pair, cx| {
                                 pair.set_stereo(*checked, window, cx);
                             });
@@ -1088,14 +1106,16 @@ impl ChannelStrip {
             .border_color(if selected { theme.ring } else { theme.border })
             .bg(theme.background)
             .when(mute, |this| this.opacity(0.55))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, _, _, cx| {
-                    this.chrome_mut(side).selected = true;
-                    cx.emit(ChannelStripEvent::Selected);
-                    cx.notify();
-                }),
-            )
+            .when(self.interactive, |this| {
+                this.on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _, _, cx| {
+                        this.chrome_mut(side).selected = true;
+                        cx.emit(ChannelStripEvent::Selected);
+                        cx.notify();
+                    }),
+                )
+            })
             .child(
                 div()
                     .text_size(scaled(TEXT_XS, scale))
@@ -1122,8 +1142,12 @@ impl ChannelStrip {
                             .text_size(scaled(TEXT_SM, scale))
                             .label("M")
                             .tooltip("Mute")
+                            .disabled(!self.interactive)
                             .selected(mute)
                             .on_click(cx.listener(move |this, _, _, cx| {
+                                if !this.interactive {
+                                    return;
+                                }
                                 let chrome = this.chrome_mut(side);
                                 chrome.mute = !chrome.mute;
                                 cx.emit(ChannelStripEvent::Mute(chrome.mute));
@@ -1138,8 +1162,12 @@ impl ChannelStrip {
                             .text_size(scaled(TEXT_SM, scale))
                             .label("S")
                             .tooltip("Solo")
+                            .disabled(!self.interactive)
                             .selected(solo)
                             .on_click(cx.listener(move |this, _, _, cx| {
+                                if !this.interactive {
+                                    return;
+                                }
                                 let chrome = this.chrome_mut(side);
                                 chrome.solo = !chrome.solo;
                                 cx.emit(ChannelStripEvent::Solo(chrome.solo));
@@ -1164,6 +1192,7 @@ impl ChannelStrip {
                     .child(
                         Input::new(&volume_input)
                             .small()
+                            .disabled(!self.interactive)
                             .h(scaled(INPUT_SM, scale))
                             .text_size(scaled(TEXT_SM, scale)),
                     ),
