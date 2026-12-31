@@ -937,6 +937,7 @@ impl ChannelStrip {
                 this.child(enable_mark(
                     eq_on,
                     success,
+                    scale,
                     Button::new(ids.eq.clone())
                         .small()
                         .compact()
@@ -954,6 +955,7 @@ impl ChannelStrip {
                 .child(enable_mark(
                     dynamics_on,
                     success,
+                    scale,
                     Button::new(ids.dynamics.clone())
                         .small()
                         .compact()
@@ -973,6 +975,7 @@ impl ChannelStrip {
                 this.child(enable_mark(
                     room_eq_on,
                     success,
+                    scale,
                     Button::new(ids.room_eq.clone())
                         .small()
                         .compact()
@@ -1387,10 +1390,23 @@ impl ChannelStrip {
     }
 }
 
-fn enable_mark(active: bool, success: Hsla, button: Button) -> impl IntoElement {
+fn enable_mark(active: bool, success: Hsla, scale: f32, button: Button) -> impl IntoElement {
     div()
-        .when(active, |this| this.border_b_2().border_color(success))
+        .relative()
+        .w(scaled_px(POPOUT_BUTTON_WIDTH, scale))
+        .h(scaled(BUTTON_SM, scale))
         .child(button)
+        .when(active, |this| {
+            this.child(
+                div()
+                    .absolute()
+                    .left_0()
+                    .right_0()
+                    .bottom_0()
+                    .h(scaled(2.0, scale))
+                    .bg(success),
+            )
+        })
 }
 
 fn popout_width(kind: PopoutKind) -> f32 {

@@ -403,10 +403,11 @@ A joined stereo pair is one strip:
   margin. Settings uses `⚙` with tooltip `Settings`. EQ and D keep
   tooltips `Equalizer` and `Dynamics`. R uses tooltip `Room Equalizer`.
   Playback has Settings only, and that button bottom aligns with the slider.
-  EQ, D, and R each draw a green bottom border while that strip's enable
-  checkbox is checked, including when the pop-out is closed. EQ follows the
-  EQ checkbox, D follows the Dynamics checkbox, and R follows the Room EQ
-  checkbox. The border is absent while that checkbox is off.
+  EQ, D, and R each draw a green bottom border inside the button while that
+  strip's enable checkbox is checked, including when the pop-out is closed.
+  The button size stays the same when the border appears or disappears. EQ
+  follows the EQ checkbox, D follows the Dynamics checkbox, and R follows
+  the Room EQ checkbox. The border is absent while that checkbox is off.
 
 Submix destination is one global application setting, with a single
 control. The wired mixer dropdown is 140 px wide at scale 1. Strips do not show a
