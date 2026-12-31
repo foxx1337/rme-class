@@ -129,7 +129,7 @@ fn run_host(
         channel_meters: true,
         dynamics_meters: false,
         autolevel_meters: false,
-        durec_status: true,
+        durec_status: false,
     };
     let mut last_devices: Vec<DeviceId> = Vec::new();
     let mut last_list = std::time::Instant::now()
@@ -301,10 +301,17 @@ fn connect(
     opts.reconnect = false;
     match open_with_options(id, opts) {
         Ok(session) => {
-            let _ = session.set_meter_demand(*demand);
+            // DURec status demand re-sends refresh every meter interval. Keep it
+            // off until the opening dump and the Room EQ wait have finished.
+            let mut opening = *demand;
+            opening.durec_status = false;
+            let _ = session.set_meter_demand(opening);
             // Room EQ often arrives after the first dump settle. Wait for the
             // read base when the card sends it; a timeout still opens the mixer.
             let _ = session.wait_for_registers(&[rme_ucxii::ROOMEQ_READ_BASE]);
+            if demand.durec_status {
+                let _ = session.set_meter_demand(*demand);
+            }
             Ok(session)
         }
         Err(err) => Err(format!("{err}")),

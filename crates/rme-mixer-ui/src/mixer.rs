@@ -197,7 +197,7 @@ impl MixerApp {
         }
 
         let host = SessionHost::start(config.clone());
-        host.set_meter_demand(meter_demand_for(window_hidden || tray_hidden, false));
+        host.set_meter_demand(meter_demand_for(window_hidden || tray_hidden, false, false));
 
         let poll = cx.spawn(async move |this, cx| loop {
             cx.background_executor()
@@ -838,8 +838,9 @@ impl MixerApp {
             .strips
             .iter()
             .any(|row| row.strip.read(cx).dynamics_open());
+        let connected = self.snapshot.as_ref().is_some_and(|snap| snap.connected);
         self.host
-            .set_meter_demand(meter_demand_for(self.hidden(), dynamics));
+            .set_meter_demand(meter_demand_for(self.hidden(), dynamics, connected));
     }
 
     fn any_fader_dragging(&self, cx: &App) -> bool {
@@ -1037,13 +1038,14 @@ impl Render for MixerApp {
 }
 
 /// Channel and dynamics meters run only while the mixer is shown.
-fn meter_demand_for(hidden: bool, dynamics_open: bool) -> MeterDemand {
+fn meter_demand_for(hidden: bool, dynamics_open: bool, connected: bool) -> MeterDemand {
     let meters = !hidden;
     MeterDemand {
         channel_meters: meters,
         dynamics_meters: meters && dynamics_open,
         autolevel_meters: meters && dynamics_open,
-        durec_status: true,
+        // Status refresh starts after the opening dump, once the mixer is open.
+        durec_status: connected,
     }
 }
 
@@ -1202,16 +1204,19 @@ mod tests {
 
     #[test]
     fn hidden_mixer_pauses_channel_and_dynamics_meters() {
-        let shown = meter_demand_for(false, true);
+        let shown = meter_demand_for(false, true, true);
         assert!(shown.channel_meters);
         assert!(shown.dynamics_meters);
         assert!(shown.autolevel_meters);
         assert!(shown.durec_status);
 
-        let hidden = meter_demand_for(true, true);
+        let hidden = meter_demand_for(true, true, true);
         assert!(!hidden.channel_meters);
         assert!(!hidden.dynamics_meters);
         assert!(!hidden.autolevel_meters);
         assert!(hidden.durec_status);
+
+        let opening = meter_demand_for(false, false, false);
+        assert!(!opening.durec_status);
     }
 }

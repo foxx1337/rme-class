@@ -77,9 +77,10 @@ controls follow the card after refresh.
 DURec sits under Control Room in the same right-hand panel. It has File,
 Sample Rate, Channels, Time, Stop, Play, Record, and Delete. Status, Position,
 USB Load, USB Errors, Free, Total, and Record Time follow the card. Choosing a
-file selects it. Moving Time seeks. The mixer requests DURec status while it
-is connected, including while the window is hidden. Record View is not on the
-strips.
+file selects it. Moving Time seeks. The opening dump does not wait for DURec.
+After the mixer is open, it requests DURec status while connected, including
+while the window is hidden. The DURec section fills in when those registers
+arrive. Record View is not on the strips.
 
 Room EQ is output-only. Each output strip has an `R` button after
 Settings, EQ, and D. The tooltip is `Room Equalizer`. Input and playback
