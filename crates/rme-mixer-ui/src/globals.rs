@@ -336,6 +336,7 @@ impl Render for GlobalsPanel {
         let scroll = self.scroll.clone();
         let gutter = scaled_px(SCROLLBAR_GUTTER, scale);
         let open = self.open;
+        let locked = self.locked;
         let reverb = self
             .fx
             .update(cx, |panel, cx| panel.reverb_body(cx).into_any_element());
@@ -405,6 +406,7 @@ impl Render for GlobalsPanel {
                                                 "W. Clock Out",
                                                 self.live.wck_out,
                                                 BoolField::WckOut,
+                                                locked,
                                                 cx,
                                             ))
                                             .child(flag(
@@ -412,6 +414,7 @@ impl Render for GlobalsPanel {
                                                 "W. Clock Single",
                                                 self.live.wck_single,
                                                 BoolField::WckSingle,
+                                                locked,
                                                 cx,
                                             ))
                                             .child(flag(
@@ -419,6 +422,7 @@ impl Render for GlobalsPanel {
                                                 "W. Clock Term.",
                                                 self.live.wck_term,
                                                 BoolField::WckTerm,
+                                                locked,
                                                 cx,
                                             )),
                                     )
@@ -458,6 +462,7 @@ impl Render for GlobalsPanel {
                                                 "Standalone MIDI",
                                                 self.live.standalone_midi,
                                                 BoolField::StandaloneMidi,
+                                                locked,
                                                 cx,
                                             ))
                                             .child(labeled_select(
@@ -481,6 +486,7 @@ impl Render for GlobalsPanel {
                                                 "Remap Keys",
                                                 self.live.remap_keys,
                                                 BoolField::RemapKeys,
+                                                locked,
                                                 cx,
                                             )),
                                     )
@@ -565,13 +571,14 @@ fn flag(
     label: &'static str,
     checked: bool,
     field: BoolField,
+    locked: bool,
     cx: &mut Context<GlobalsPanel>,
 ) -> impl IntoElement {
     Checkbox::new(id)
         .small()
         .label(label)
         .checked(checked)
-        .disabled(cx.entity().read(cx).locked)
+        .disabled(locked)
         .on_change(cx.listener(move |this, on: &bool, _, cx| {
             if this.locked {
                 return;
