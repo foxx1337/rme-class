@@ -80,6 +80,10 @@ pub struct MixerApp {
     window_bounds_changed_at: Option<Instant>,
     strip_scale_cache: Option<StripScaleCache>,
     controls_ready: bool,
+    /// Window is minimized or otherwise not presented.
+    window_hidden: bool,
+    /// Later tray mode sets this. Hidden if either flag is set.
+    tray_hidden: bool,
     _subscriptions: Vec<Subscription>,
     _poll: Task<()>,
 }
@@ -156,7 +160,13 @@ impl MixerApp {
             this.on_globals_event(event, cx);
         });
 
-        let mut subscriptions = vec![submix_observe, globals_observe];
+        let window_hidden = !window.is_visible();
+        let tray_hidden = false;
+        let visibility = cx.observe_window_visibility(window, |this, visibility, _, cx| {
+            this.set_window_hidden(!visibility.is_visible(), cx);
+        });
+
+        let mut subscriptions = vec![submix_observe, globals_observe, visibility];
         for (index, row) in strips.iter().enumerate() {
             subscriptions.push(cx.subscribe(&row.strip, move |this, _, event, cx| {
                 this.on_strip_event(index, event, cx);
@@ -187,10 +197,7 @@ impl MixerApp {
         }
 
         let host = SessionHost::start(config.clone());
-        host.set_meter_demand(MeterDemand {
-            channel_meters: true,
-            ..Default::default()
-        });
+        host.set_meter_demand(meter_demand_for(window_hidden || tray_hidden, false));
 
         let poll = cx.spawn(async move |this, cx| loop {
             cx.background_executor()
@@ -229,6 +236,8 @@ impl MixerApp {
             window_bounds_changed_at: None,
             strip_scale_cache: None,
             controls_ready: false,
+            window_hidden,
+            tray_hidden,
             _subscriptions: subscriptions,
             _poll: poll,
         }
@@ -792,17 +801,35 @@ impl MixerApp {
         });
     }
 
+    fn hidden(&self) -> bool {
+        self.window_hidden || self.tray_hidden
+    }
+
+    fn set_window_hidden(&mut self, hidden: bool, cx: &mut Context<Self>) {
+        if self.window_hidden == hidden {
+            return;
+        }
+        self.window_hidden = hidden;
+        self.refresh_meter_demand(cx);
+    }
+
+    /// Later tray mode calls this so meters pause on the same hidden state.
+    #[allow(dead_code)]
+    fn set_tray_hidden(&mut self, hidden: bool, cx: &mut Context<Self>) {
+        if self.tray_hidden == hidden {
+            return;
+        }
+        self.tray_hidden = hidden;
+        self.refresh_meter_demand(cx);
+    }
+
     fn refresh_meter_demand(&self, cx: &App) {
         let dynamics = self
             .strips
             .iter()
             .any(|row| row.strip.read(cx).dynamics_open());
-        self.host.set_meter_demand(MeterDemand {
-            channel_meters: true,
-            dynamics_meters: dynamics,
-            autolevel_meters: dynamics,
-            durec_status: false,
-        });
+        self.host
+            .set_meter_demand(meter_demand_for(self.hidden(), dynamics));
     }
 
     fn any_fader_dragging(&self, cx: &App) -> bool {
@@ -913,6 +940,7 @@ impl Render for MixerApp {
         if self.pending_apply {
             self.apply_snapshot(window, cx);
         }
+        self.set_window_hidden(!window.is_visible(), cx);
         let viewport = window.viewport_size();
         let scale = window_scale(viewport, MIXER_DESIGN_WIDTH, MIXER_DESIGN_HEIGHT);
         let strip_scale = self.cached_strip_scale(viewport, scale, cx);
@@ -995,6 +1023,17 @@ impl Render for MixerApp {
                     .child(self.row_view("Output", RowKind::Output, theme.muted_foreground)),
             )
             .child(self.globals.clone())
+    }
+}
+
+/// Channel and dynamics meters run only while the mixer is shown.
+fn meter_demand_for(hidden: bool, dynamics_open: bool) -> MeterDemand {
+    let meters = !hidden;
+    MeterDemand {
+        channel_meters: meters,
+        dynamics_meters: meters && dynamics_open,
+        autolevel_meters: meters && dynamics_open,
+        durec_status: false,
     }
 }
 
@@ -1145,4 +1184,24 @@ pub fn run() {
         )
         .detach_and_log_err(cx);
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::meter_demand_for;
+
+    #[test]
+    fn hidden_mixer_pauses_channel_and_dynamics_meters() {
+        let shown = meter_demand_for(false, true);
+        assert!(shown.channel_meters);
+        assert!(shown.dynamics_meters);
+        assert!(shown.autolevel_meters);
+        assert!(!shown.durec_status);
+
+        let hidden = meter_demand_for(true, true);
+        assert!(!hidden.channel_meters);
+        assert!(!hidden.dynamics_meters);
+        assert!(!hidden.autolevel_meters);
+        assert!(!hidden.durec_status);
+    }
 }

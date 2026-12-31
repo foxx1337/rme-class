@@ -118,7 +118,10 @@ the drag ends. During a drag the mixer keeps only the latest value for
 that control and sends that value, without waiting behind older drag
 steps. Meter demand and `ui.toml` are
 not updated on every pointer move. Typed values and the value at drag end
-still reach the card. Channel meters run while the mixer window is open.
+still reach the card. Channel meters run while the mixer window is visible. They pause when the
+window is minimized or otherwise hidden, and resume on the next 80 ms meter
+request after the window is visible again. Heartbeat, MIDI reads, disconnect
+checks, and device listing keep running while the window is hidden.
 Meter peaks update the strips without rebuilding every control from a full
 card snapshot. A resize frame skips strip scale work when the fitted scale
 did not change. The fitted strip scale is reused until the viewport, a
