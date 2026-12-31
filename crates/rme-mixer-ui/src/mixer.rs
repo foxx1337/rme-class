@@ -443,6 +443,13 @@ impl MixerApp {
         if self.applying || !self.controls_ready {
             return;
         }
+        if matches!(event, ChannelStripEvent::Selected) {
+            for (i, row) in self.strips.iter().enumerate() {
+                row.strip
+                    .update(cx, |strip, cx| strip.set_selected(i == index, cx));
+            }
+            return;
+        }
         if !matches!(
             event,
             ChannelStripEvent::Edited | ChannelStripEvent::Popout(_)

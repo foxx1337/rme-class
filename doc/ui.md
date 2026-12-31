@@ -425,7 +425,9 @@ mono strip keeps its own Stereo checkbox, mute, solo, fader, and Settings /
 EQ / D panels. Turning Stereo on from either mono strip joins the pair
 again. Only the joined stereo strip shares those panels.
 
-Clicking a strip selects it. Mute dims the strip. Solo is UI-only.
+Clicking a strip selects it. Only the clicked strip keeps the selection
+ring. The mixer clears selected on every other strip. Mute dims the strip.
+Solo is UI-only.
 
 Settings, EQ, D, and R are exclusive on that strip. Opening one closes the
 others on the same strip. Clicking the active button closes the enclosed
