@@ -1,8 +1,8 @@
 //! Map crate snapshots onto approved strip controls and write edits back.
 
 use rme_ucxii::{
-    ChannelFx, Control, MixSend, MixSource, Session, Target, UcxiiState, Value, INPUTS, OUTPUTS,
-    SOURCES,
+    ChannelFx, Control, DurecCommand, MixSend, MixSource, Session, Target, UcxiiState, Value,
+    INPUTS, OUTPUTS, SOURCES,
 };
 
 use crate::config::{
@@ -426,6 +426,7 @@ pub enum WriteOp {
         pair: u8,
         stereo: bool,
     },
+    Durec(DurecCommand),
 }
 
 pub fn writes_for_edit(
@@ -1426,6 +1427,7 @@ fn same_write(left: &WriteOp, right: &WriteOp) -> bool {
                 ..
             },
         ) => left_bus == right_bus && left_pair == right_pair,
+        (WriteOp::Durec(left), WriteOp::Durec(right)) => same_durec(*left, *right),
         _ => false,
     }
 }
@@ -1654,6 +1656,7 @@ pub fn apply_writes_locally(snap: &mut UcxiiState, writes: &[WriteOp]) {
             WriteOp::Set { ctl, target, value } => {
                 apply_set_locally(snap, *ctl, *target, value);
             }
+            WriteOp::Durec(cmd) => apply_durec_locally(snap, *cmd),
             WriteOp::Stereo {
                 output_bus,
                 pair,
@@ -1773,6 +1776,28 @@ pub fn apply_write(session: &rme_ucxii::Session, op: &WriteOp) -> rme_ucxii::Res
             pair,
             stereo,
         } => session.set_stereo(*output_bus, *pair, *stereo),
+        WriteOp::Durec(cmd) => session.durec(*cmd),
+    }
+}
+
+fn same_durec(left: DurecCommand, right: DurecCommand) -> bool {
+    matches!(
+        (left, right),
+        (DurecCommand::Seek(_), DurecCommand::Seek(_))
+            | (DurecCommand::Select(_), DurecCommand::Select(_))
+            | (DurecCommand::PlayMode(_), DurecCommand::PlayMode(_))
+    )
+}
+
+fn apply_durec_locally(snap: &mut UcxiiState, cmd: DurecCommand) {
+    match cmd {
+        DurecCommand::Select(index) => snap.durec.file = index as i16,
+        DurecCommand::Seek(seconds) => snap.durec.time = seconds as i16,
+        DurecCommand::Play
+        | DurecCommand::Stop
+        | DurecCommand::Record
+        | DurecCommand::Delete(_)
+        | DurecCommand::PlayMode(_) => {}
     }
 }
 

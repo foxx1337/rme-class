@@ -5,6 +5,7 @@ pub mod bind;
 pub mod config;
 pub mod control_room;
 pub mod db;
+pub mod durec;
 pub mod dynamics;
 pub mod eq;
 pub mod fader;
@@ -28,6 +29,7 @@ pub use config::{
 };
 pub use control_room::ControlRoomPanel;
 pub use db::{VolumeScale, MIX_MAX_DB, MIX_MIN_DB, MIX_NEG_INF_DB, MIX_STEP_DB};
+pub use durec::DurecPanel;
 pub use dynamics::DynamicsPanel;
 pub use eq::EqPanel;
 pub use fader::{VolumeFader, VolumeFaderEvent};

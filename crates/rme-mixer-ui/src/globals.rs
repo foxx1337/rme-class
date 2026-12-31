@@ -8,11 +8,12 @@ use gpui_kit::component::select::{SearchableVec, Select, SelectEvent, SelectStat
 use gpui_kit::component::{ActiveTheme, Disableable as _, IndexPath, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use rme_ucxii::DeviceId;
+use rme_ucxii::{DeviceId, DurecCommand, DurecState};
 
 use crate::bind::{ClockHardwareLive, ControlRoomLive, ReverbEchoLive};
 use crate::config::RightPanelSections;
 use crate::control_room::{ControlRoomEvent, ControlRoomPanel};
+use crate::durec::{DurecEvent, DurecPanel};
 use crate::fx::{ReverbEchoEvent, ReverbEchoPanel};
 use crate::host::midi_port_label;
 use crate::scale::scaled_px;
@@ -34,6 +35,7 @@ pub const LOCK_KEYS_LABELS: &[&str] = &["Off", "Keys", "All"];
 pub enum GlobalsPanelEvent {
     Midi(String),
     Edited,
+    Durec(DurecCommand),
     Sections(RightPanelSections),
 }
 
@@ -47,6 +49,7 @@ pub struct GlobalsPanel {
     lock_keys: Entity<SelectState<SearchableVec<&'static str>>>,
     fx: Entity<ReverbEchoPanel>,
     control_room: Entity<ControlRoomPanel>,
+    durec: Entity<DurecPanel>,
     midi_labels: Vec<String>,
     devices: Vec<DeviceId>,
     live: ClockHardwareLive,
@@ -71,6 +74,7 @@ impl GlobalsPanel {
         let lock_keys = select_static(LOCK_KEYS_LABELS, 0, window, cx);
         let fx = cx.new(|cx| ReverbEchoPanel::new(window, cx));
         let control_room = cx.new(|cx| ControlRoomPanel::new(window, cx));
+        let durec = cx.new(|cx| DurecPanel::new(window, cx));
 
         let mut subscriptions = Vec::new();
         subscriptions.push(cx.subscribe(&fx, |_, _, event, cx| {
@@ -80,6 +84,10 @@ impl GlobalsPanel {
         subscriptions.push(cx.subscribe(&control_room, |_, _, event, cx| {
             let ControlRoomEvent::Edited = event;
             cx.emit(GlobalsPanelEvent::Edited);
+        }));
+        subscriptions.push(cx.subscribe(&durec, |_, _, event, cx| {
+            let DurecEvent::Command(cmd) = event;
+            cx.emit(GlobalsPanelEvent::Durec(*cmd));
         }));
         subscriptions.push(cx.subscribe(&midi, |this, _, event, cx| {
             if this.applying {
@@ -144,6 +152,7 @@ impl GlobalsPanel {
             lock_keys,
             fx,
             control_room,
+            durec,
             midi_labels: Vec::new(),
             devices: Vec::new(),
             live: ClockHardwareLive::default(),
@@ -159,6 +168,8 @@ impl GlobalsPanel {
     pub fn set_locked(&mut self, locked: bool, cx: &mut Context<Self>) {
         if self.locked != locked {
             self.locked = locked;
+            self.durec
+                .update(cx, |panel, cx| panel.set_locked(locked, cx));
             cx.notify();
         }
     }
@@ -169,6 +180,8 @@ impl GlobalsPanel {
             self.fx
                 .update(cx, |panel, cx| panel.set_ui_scale(scale, cx));
             self.control_room
+                .update(cx, |panel, cx| panel.set_ui_scale(scale, cx));
+            self.durec
                 .update(cx, |panel, cx| panel.set_ui_scale(scale, cx));
             cx.notify();
         }
@@ -296,6 +309,12 @@ impl GlobalsPanel {
         });
     }
 
+    pub fn apply_durec(&mut self, live: DurecState, window: &mut Window, cx: &mut Context<Self>) {
+        self.durec.update(cx, |panel, cx| {
+            panel.apply(live, window, cx);
+        });
+    }
+
     fn toggle(&mut self, field: BoolField, on: bool, cx: &mut Context<Self>) {
         if self.applying {
             return;
@@ -345,6 +364,9 @@ impl Render for GlobalsPanel {
             .update(cx, |panel, cx| panel.echo_body(cx).into_any_element());
         let control_room = self
             .control_room
+            .update(cx, |panel, cx| panel.body(cx).into_any_element());
+        let durec = self
+            .durec
             .update(cx, |panel, cx| panel.body(cx).into_any_element());
         div()
             .id("globals-panel-frame")
@@ -505,6 +527,11 @@ impl Render for GlobalsPanel {
                                 item.title(section_title("Control Room", muted))
                                     .open(open.control_room)
                                     .child(control_room)
+                            })
+                            .item(|item| {
+                                item.title(section_title("DURec", muted))
+                                    .open(open.durec)
+                                    .child(durec)
                             })
                             .on_toggle_click(cx.listener(|this, open: &[usize], _, cx| {
                                 this.open = RightPanelSections::from_open_indices(open);

@@ -19,7 +19,7 @@ cargo run -p rme-class
 cargo run -p rme-class -- --mixer
 ```
 
-A right-hand panel holds MIDI, Clock, Hardware, Reverb, Echo, and Control Room.
+A right-hand panel holds MIDI, Clock, Hardware, Reverb, Echo, Control Room, and DURec.
 Each of those sections is collapsible. The header keeps the muted section
 title and adds a chevron. Closed, only the header row remains. Open, the
 same controls appear under it. Several sections can stay open. All sections
@@ -73,6 +73,13 @@ device output names, such as Analog 1/2 and Phones 7/8. Dim Reduction and
 Recall each have a slider and a 60 px numeric box. Wheel over the slider
 still updates the value and the box while the box has focus. These
 controls follow the card after refresh.
+
+DURec sits under Control Room in the same right-hand panel. It has File,
+Sample Rate, Channels, Time, Stop, Play, Record, and Delete. Status, Position,
+USB Load, USB Errors, Free, Total, and Record Time follow the card. Choosing a
+file selects it. Moving Time seeks. The mixer requests DURec status while it
+is connected, including while the window is hidden. Record View is not on the
+strips.
 
 Room EQ is output-only. Each output strip has an `R` button after
 Settings, EQ, and D. The tooltip is `Room Equalizer`. Input and playback
@@ -154,7 +161,7 @@ that space, the strips shrink further so they still fit. Strip text,
 padding, and internal gaps follow that strip scale, the same way card
 width does. Category labels and channel names stay on one line. Those rows do
 not scroll horizontally. The right-hand MIDI, Clock, Hardware, Reverb, Echo,
-and Control Room panel stays beside those rows. That panel scrolls vertically
+Control Room, and DURec panel stays beside those rows. That panel scrolls vertically
 and shows a vertical scroll bar. The default window is 1600×1320 so the title, Submix,
 and three strip rows, including Output, fit without vertical scroll.
 `ui-test` uses the same control scale against its 1480×760 design window.

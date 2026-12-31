@@ -129,7 +129,7 @@ fn run_host(
         channel_meters: true,
         dynamics_meters: false,
         autolevel_meters: false,
-        durec_status: false,
+        durec_status: true,
     };
     let mut last_devices: Vec<DeviceId> = Vec::new();
     let mut last_list = std::time::Instant::now()
@@ -242,10 +242,13 @@ fn run_host(
                     Event::Meters => {
                         meters_dirty = true;
                     }
-                    Event::Refreshed | Event::Register { .. } | Event::Mix { .. } => {
+                    Event::Refreshed
+                    | Event::Register { .. }
+                    | Event::Mix { .. }
+                    | Event::Durec => {
                         dirty = true;
                     }
-                    Event::StaleWrite { .. } | Event::Durec => {}
+                    Event::StaleWrite { .. } => {}
                 }
             }
             if dirty || meters_dirty {

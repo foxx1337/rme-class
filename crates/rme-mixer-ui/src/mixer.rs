@@ -388,6 +388,9 @@ impl MixerApp {
         self.apply_clock_hardware(&snap, window, cx);
         self.apply_reverb_echo(&snap, window, cx);
         self.apply_control_room(&snap, window, cx);
+        self.globals.update(cx, |panel, cx| {
+            panel.apply_durec(snap.durec.clone(), window, cx);
+        });
         let submix = self.config.submix.min(19) as usize;
         let submix_stereo = snap.mix.output_stereo[submix] || snap.outputs[submix].stereo;
         for row in &mut self.strips {
@@ -538,6 +541,13 @@ impl MixerApp {
                 self.persist_dirty = true;
                 self.flush_config();
                 self.status = format!("Opening {}…", id).into();
+            }
+            GlobalsPanelEvent::Durec(cmd) => {
+                let writes = vec![WriteOp::Durec(*cmd)];
+                if let Some(snap) = self.snapshot.as_mut() {
+                    apply_writes_locally(snap, &writes);
+                }
+                self.host.send_writes(writes);
             }
             GlobalsPanelEvent::Sections(open) => {
                 if self.config.right_panel != *open {
@@ -1033,7 +1043,7 @@ fn meter_demand_for(hidden: bool, dynamics_open: bool) -> MeterDemand {
         channel_meters: meters,
         dynamics_meters: meters && dynamics_open,
         autolevel_meters: meters && dynamics_open,
-        durec_status: false,
+        durec_status: true,
     }
 }
 
@@ -1196,12 +1206,12 @@ mod tests {
         assert!(shown.channel_meters);
         assert!(shown.dynamics_meters);
         assert!(shown.autolevel_meters);
-        assert!(!shown.durec_status);
+        assert!(shown.durec_status);
 
         let hidden = meter_demand_for(true, true);
         assert!(!hidden.channel_meters);
         assert!(!hidden.dynamics_meters);
         assert!(!hidden.autolevel_meters);
-        assert!(!hidden.durec_status);
+        assert!(hidden.durec_status);
     }
 }

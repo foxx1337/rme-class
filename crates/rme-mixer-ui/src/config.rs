@@ -108,6 +108,8 @@ pub struct RightPanelSections {
     pub echo: bool,
     #[serde(default = "section_open")]
     pub control_room: bool,
+    #[serde(default = "section_open")]
+    pub durec: bool,
 }
 
 impl Default for RightPanelSections {
@@ -119,6 +121,7 @@ impl Default for RightPanelSections {
             reverb: true,
             echo: true,
             control_room: true,
+            durec: true,
         }
     }
 }
@@ -132,6 +135,7 @@ impl RightPanelSections {
             self.reverb,
             self.echo,
             self.control_room,
+            self.durec,
         ]
         .into_iter()
         .enumerate()
@@ -147,6 +151,7 @@ impl RightPanelSections {
             reverb: indices.contains(&3),
             echo: indices.contains(&4),
             control_room: indices.contains(&5),
+            durec: indices.contains(&6),
         }
     }
 }
@@ -552,11 +557,13 @@ mod tests {
         let mut config = MixerConfig::default();
         config.right_panel.clock = false;
         config.right_panel.echo = false;
+        config.right_panel.durec = false;
         save_to(&path, &config).unwrap();
         let loaded = load_from(&path).unwrap();
         assert!(!loaded.right_panel.clock);
         assert!(loaded.right_panel.hardware);
         assert!(!loaded.right_panel.echo);
+        assert!(!loaded.right_panel.durec);
         assert_eq!(
             RightPanelSections::from_open_indices(&loaded.right_panel.open_indices()),
             loaded.right_panel
