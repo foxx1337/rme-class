@@ -1,5 +1,6 @@
 //! Room EQ pop-out for one UCX II output strip.
 
+use gpui_kit::component::button::Button;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::select::{SearchableVec, Select, SelectEvent, SelectItem, SelectState};
@@ -16,6 +17,7 @@ use crate::bind::{
 use crate::db::VolumeScale;
 use crate::eq::plot_freq_labels;
 use crate::fader::{VolumeFader, VolumeFaderEvent};
+use crate::room_eq_preset::apply_preset_text;
 use crate::scale::scaled_px;
 
 const BOX_WIDTH: Pixels = px(60.);
@@ -164,6 +166,8 @@ pub struct RoomEqPanel {
     delay: DelayControl,
     applying: bool,
     ui_scale: f32,
+    load_error: Option<SharedString>,
+    _load_task: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -230,6 +234,8 @@ impl RoomEqPanel {
             delay,
             applying: false,
             ui_scale: 1.0,
+            load_error: None,
+            _load_task: None,
             _subscriptions: subscriptions,
         };
         panel.apply_channel(window, cx);
@@ -276,6 +282,56 @@ impl RoomEqPanel {
         self.apply_channel(window, cx);
         self.applying = false;
         cx.notify();
+    }
+
+    fn open_preset_browser(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let rx = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some("Load equalizer preset".into()),
+        });
+        self._load_task = Some(cx.spawn_in(window, async move |this, cx| {
+            let picked = rx.await;
+            let path = match picked {
+                Ok(Ok(Some(paths))) => paths.into_iter().next(),
+                _ => None,
+            };
+            let Some(path) = path else {
+                return;
+            };
+            let text = match std::fs::read_to_string(&path) {
+                Ok(text) => text,
+                Err(err) => {
+                    let _ = this.update_in(cx, |panel, _, cx| {
+                        panel.load_error = Some(format!("Could not read preset: {err}").into());
+                        cx.notify();
+                    });
+                    return;
+                }
+            };
+            let _ = this.update_in(cx, |panel, window, cx| {
+                panel.load_preset_text(&text, window, cx);
+            });
+        }));
+    }
+
+    fn load_preset_text(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        match apply_preset_text(text, &self.live) {
+            Ok(live) => {
+                self.load_error = None;
+                self.live = live;
+                self.applying = true;
+                self.apply_channel(window, cx);
+                self.applying = false;
+                cx.emit(RoomEqEvent::Edited);
+                cx.notify();
+            }
+            Err(err) => {
+                self.load_error = Some(err.into());
+                cx.notify();
+            }
+        }
     }
 
     fn apply_channel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -570,22 +626,42 @@ impl Render for RoomEqPanel {
             .flex_col()
             .gap_1()
             .child(
-                Checkbox::new(SharedString::from(format!("{id}-enabled")))
-                    .small()
-                    .label("Room EQ")
-                    .checked(enabled)
-                    .on_change(cx.listener(|this, on: &bool, _, cx| {
-                        if this.applying {
-                            return;
-                        }
-                        this.live.enabled = *on;
-                        for gain in &this.gains {
-                            gain.update(cx, |fader, cx| fader.set_disabled(!this.live.enabled, cx));
-                        }
-                        cx.emit(RoomEqEvent::Edited);
-                        cx.notify();
-                    })),
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        Checkbox::new(SharedString::from(format!("{id}-enabled")))
+                            .small()
+                            .label("Room EQ")
+                            .checked(enabled)
+                            .on_change(cx.listener(|this, on: &bool, _, cx| {
+                                if this.applying {
+                                    return;
+                                }
+                                this.live.enabled = *on;
+                                for gain in &this.gains {
+                                    gain.update(cx, |fader, cx| {
+                                        fader.set_disabled(!this.live.enabled, cx)
+                                    });
+                                }
+                                cx.emit(RoomEqEvent::Edited);
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        Button::new(SharedString::from(format!("{id}-load-preset")))
+                            .small()
+                            .label("Load preset")
+                            .tooltip("Load an AutoEq ParametricEQ preset")
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.open_preset_browser(window, cx);
+                            })),
+                    ),
             )
+            .when_some(self.load_error.clone(), |this, error| {
+                this.child(div().text_xs().text_color(theme.danger).child(error))
+            })
             .child(
                 canvas(
                     |_, _, _| {},

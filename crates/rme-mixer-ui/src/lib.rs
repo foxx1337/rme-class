@@ -17,6 +17,7 @@ pub mod meter;
 pub mod mixer;
 pub mod pair;
 pub mod room_eq;
+pub mod room_eq_preset;
 pub mod scale;
 pub mod settings;
 pub mod stereo;
