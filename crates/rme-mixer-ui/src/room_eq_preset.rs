@@ -1,4 +1,4 @@
-//! Load AutoEq / Equalizer APO parametric presets onto the 9-band Room EQ.
+//! Load and save AutoEq / Equalizer APO parametric presets for the 9-band Room EQ.
 
 use crate::bind::{clamp_room_eq_channel, RoomEqBandLive, RoomEqChannelLive};
 
@@ -36,6 +36,36 @@ pub fn apply_preset_text(
         delay_s: current.delay_s,
         bands,
     }))
+}
+
+/// Write the current 9 Room EQ bands as Equalizer APO parametric text.
+///
+/// No Preamp line and no delay. The loader accepts this text.
+pub fn format_preset_text(channel: &RoomEqChannelLive) -> String {
+    let mut text = String::new();
+    for (index, band) in channel.bands.iter().enumerate() {
+        let kind = apo_kind(index, band.kind);
+        text.push_str(&format!(
+            "Filter {}: ON {kind} Fc {} Hz Gain {:.1} dB Q {:.2}\n",
+            index + 1,
+            band.freq,
+            band.gain_db,
+            band.q
+        ));
+    }
+    text
+}
+
+fn apo_kind(band: usize, kind: i16) -> &'static str {
+    match (band, kind) {
+        (0, 1) => "LSC",
+        (0, 2) => "HP",
+        (0, 3) => "LP",
+        (7 | 8, 1) => "HSC",
+        (7 | 8, 2) => "LP",
+        (7 | 8, 3) => "HP",
+        _ => "PK",
+    }
 }
 
 pub fn parse_parametric_eq(text: &str) -> Result<Vec<PresetFilterPublic>, String> {
@@ -206,19 +236,48 @@ fn slope_to_q(slope: Option<f32>) -> Option<f32> {
 }
 
 fn fit_filters_to_room_eq(filters: &[PresetFilter]) -> [RoomEqBandLive; 9] {
-    let mut filters: Vec<PresetFilter> = filters
-        .iter()
-        .copied()
-        .filter(|filter| match filter.kind {
-            PresetKind::LowPass | PresetKind::HighPass => true,
-            _ => filter.gain_db.abs() >= TINY_GAIN_DB,
-        })
-        .collect();
+    if filters.len() == 9 && filters_fit_band_slots(filters) {
+        return std::array::from_fn(|slot| band_from_filter(slot, filters[slot]));
+    }
+    let mut filters: Vec<PresetFilter> = if filters.len() > 9 {
+        filters
+            .iter()
+            .copied()
+            .filter(|filter| match filter.kind {
+                PresetKind::LowPass | PresetKind::HighPass => true,
+                _ => filter.gain_db.abs() >= TINY_GAIN_DB,
+            })
+            .collect()
+    } else {
+        filters.to_vec()
+    };
     convert_surplus_types(&mut filters);
     while filters.len() > 9 {
         merge_closest_pair(&mut filters);
     }
     assign_bands(&filters)
+}
+
+fn filters_fit_band_slots(filters: &[PresetFilter]) -> bool {
+    filters.iter().enumerate().all(|(slot, filter)| {
+        matches!(
+            (slot, filter.kind),
+            (
+                0,
+                PresetKind::Peak
+                    | PresetKind::LowShelf
+                    | PresetKind::HighPass
+                    | PresetKind::LowPass
+            ) | (1..=6, PresetKind::Peak)
+                | (
+                    7 | 8,
+                    PresetKind::Peak
+                        | PresetKind::HighShelf
+                        | PresetKind::LowPass
+                        | PresetKind::HighPass
+                )
+        )
+    })
 }
 
 fn convert_surplus_types(filters: &mut [PresetFilter]) {
@@ -527,7 +586,7 @@ fn kind_from_band(slot: usize, kind: i16) -> PresetKind {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::bind::RoomEqChannelLive;
+    use crate::bind::{clamp_room_eq_channel, RoomEqBandLive, RoomEqChannelLive};
 
     const HD800: &str = "\
 Preamp: -6.1 dB
@@ -628,6 +687,56 @@ Filter 10: ON PK Fc 16000 Hz Gain -7.5 dB Q 1.41
             assert!((0.4..=9.9).contains(&band.q));
             assert!((-20.0..=20.0).contains(&band.gain_db));
         }
+    }
+
+    #[test]
+    fn saved_nine_bands_load_back() {
+        let mut current = RoomEqChannelLive {
+            enabled: true,
+            delay_s: 2.5,
+            ..RoomEqChannelLive::default()
+        };
+        current.bands[0] = RoomEqBandLive {
+            kind: 1,
+            gain_db: 6.4,
+            freq: 105,
+            q: 0.7,
+        };
+        current.bands[1] = RoomEqBandLive {
+            kind: 0,
+            gain_db: -2.0,
+            freq: 176,
+            q: 0.6,
+        };
+        current.bands[2] = RoomEqBandLive {
+            kind: 0,
+            gain_db: 0.0,
+            freq: 1000,
+            q: 0.7,
+        };
+        current.bands[7] = RoomEqBandLive {
+            kind: 0,
+            gain_db: 1.2,
+            freq: 6708,
+            q: 6.0,
+        };
+        current.bands[8] = RoomEqBandLive {
+            kind: 1,
+            gain_db: -4.2,
+            freq: 10000,
+            q: 0.7,
+        };
+        let current = clamp_room_eq_channel(current);
+        let text = format_preset_text(&current);
+        assert!(!text.to_ascii_lowercase().contains("preamp"));
+        assert!(!text.to_ascii_lowercase().contains("delay"));
+        assert_eq!(text.lines().count(), 9);
+        assert!(text.contains("Filter 1: ON LSC Fc 105 Hz Gain 6.4 dB Q 0.70"));
+        assert!(text.contains("Filter 9: ON HSC Fc 10000 Hz Gain -4.2 dB Q 0.70"));
+        let loaded = apply_preset_text(&text, &current).unwrap();
+        assert!(loaded.enabled);
+        assert!((loaded.delay_s - 2.5).abs() < 1e-6);
+        assert_eq!(loaded.bands, current.bands);
     }
 
     #[test]

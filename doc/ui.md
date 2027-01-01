@@ -85,12 +85,15 @@ arrive. Record View is not on the strips.
 Room EQ is output-only. Each output strip has an `R` button after
 Settings, EQ, and D. The tooltip is `Room Equalizer`. Input and playback
 strips have no `R` button. Clicking `R` opens a wider pop-out with the
-Room EQ enable, a `Load preset` button on that same row, a 9-band graph
-that stays visible, and the nine bands in columns. `Load preset` opens a
-file browser and reads an AutoEq / Equalizer APO `ParametricEQ.txt` or
-`FixedBandEQ.txt` file. Those files list filter type, frequency, gain, and
-Q. A 10-band preset is fitted onto the card's 9 bands. Enable and delay
-stay as they are. `GraphicEQ.txt`, CSV responses, and impulse WAVs are
+Room EQ enable, `Load preset` and `Save preset` buttons on that same row,
+a 9-band graph that stays visible, and the nine bands in columns.
+`Load preset` opens a file browser and reads an AutoEq / Equalizer APO
+`ParametricEQ.txt` or `FixedBandEQ.txt` file. Those files list filter
+type, frequency, gain, and Q. A 10-band preset is fitted onto the card's
+9 bands. `Save preset` opens a file browser and writes the current 9
+bands in that same Filter-line format, with no Preamp line and no delay.
+A saved file loads back through the same loader. Enable and delay stay
+as they are. `GraphicEQ.txt`, CSV responses, and impulse WAVs are
 rejected. The Room EQ graph uses the same 20 Hz…20 kHz axis and the same
 `100` / `1k` / `10k` / `20k` labels as the 3-band EQ graph. Each band gain is a vertical slider. Freq and Q are input boxes
 only. Band type on bands 1, 8, and 9 is a narrow dropdown: the closed

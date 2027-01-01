@@ -17,7 +17,7 @@ use crate::bind::{
 use crate::db::VolumeScale;
 use crate::eq::plot_freq_labels;
 use crate::fader::{VolumeFader, VolumeFaderEvent};
-use crate::room_eq_preset::apply_preset_text;
+use crate::room_eq_preset::{apply_preset_text, format_preset_text};
 use crate::scale::scaled_px;
 
 const BOX_WIDTH: Pixels = px(60.);
@@ -168,6 +168,7 @@ pub struct RoomEqPanel {
     ui_scale: f32,
     load_error: Option<SharedString>,
     _load_task: Option<Task<()>>,
+    _save_task: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -236,6 +237,7 @@ impl RoomEqPanel {
             ui_scale: 1.0,
             load_error: None,
             _load_task: None,
+            _save_task: None,
             _subscriptions: subscriptions,
         };
         panel.apply_channel(window, cx);
@@ -332,6 +334,28 @@ impl RoomEqPanel {
                 cx.notify();
             }
         }
+    }
+
+    fn open_preset_save_browser(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let directory = std::env::var_os("HOME")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::path::PathBuf::from("."));
+        let rx = cx.prompt_for_new_path(&directory, Some("RoomEQ ParametricEQ.txt"));
+        let text = format_preset_text(&self.live);
+        self._save_task = Some(cx.spawn_in(window, async move |this, cx| {
+            let picked = rx.await;
+            let path = match picked {
+                Ok(Ok(Some(path))) => path,
+                _ => return,
+            };
+            let write = std::fs::write(&path, text);
+            let _ = this.update_in(cx, |panel, _, cx| {
+                panel.load_error = write
+                    .err()
+                    .map(|err| format!("Could not save preset: {err}").into());
+                cx.notify();
+            });
+        }));
     }
 
     fn apply_channel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -656,6 +680,15 @@ impl Render for RoomEqPanel {
                             .tooltip("Load an AutoEq ParametricEQ preset")
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.open_preset_browser(window, cx);
+                            })),
+                    )
+                    .child(
+                        Button::new(SharedString::from(format!("{id}-save-preset")))
+                            .small()
+                            .label("Save preset")
+                            .tooltip("Save the 9 Room EQ bands as ParametricEQ text")
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.open_preset_save_browser(window, cx);
                             })),
                     ),
             )
